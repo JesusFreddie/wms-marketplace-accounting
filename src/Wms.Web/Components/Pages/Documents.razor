@@ -59,7 +59,7 @@
                             <th>Дата</th>
                             <th>Склад</th>
                             <th class="num">Строк</th>
-                            <th class="num">Сумма</th>
+                            <th class="num">@AmountColumnTitle</th>
                             <th>Статус</th>
                             <th>Комментарий</th>
                         </tr>
@@ -88,6 +88,10 @@
                                     {
                                         <span class="badge badge-posted">Проведён</span>
                                     }
+                                    @if (d.ReceiptKind == ReceiptKind.InTransit)
+                                    {
+                                        <span class="badge badge-transit">В пути</span>
+                                    }
                                 </td>
                                 <td>
                                     @if (!string.IsNullOrEmpty(d.Extra))
@@ -106,7 +110,7 @@
             </div>
             <div class="table-summary">
                 <span>Показано документов: <strong>@_filtered.Count</strong> из @_docs.Count</span>
-                <span>Сумма показанных: <strong>@Fmt.Money(_filtered.Sum(d => d.TotalAmount))</strong></span>
+                <span>@AmountColumnTitle показанных: <strong>@Fmt.Money(_filtered.Sum(d => d.TotalAmount))</strong></span>
             </div>
         }
     </section>
@@ -121,6 +125,13 @@
     private string _search = string.Empty;
     private string? _error;
     private string? _loadedType;
+
+    private string AmountColumnTitle => _docType switch
+    {
+        DocumentType.Sale => "Выручка",
+        DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer => "Себестоимость",
+        _ => "Стоимость"
+    };
 
     private List<DocumentSummary> _filtered
     {

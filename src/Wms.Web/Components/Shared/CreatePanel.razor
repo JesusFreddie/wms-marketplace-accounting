@@ -1,0 +1,605 @@
+@* Выезжающая панель создания: документы (только черновик) и справочники. *@
+@using System.Text.Json
+@inject CatalogService Catalog
+@inject DocumentService Documents
+@inject ReportService Reports
+@inject NavigationManager Nav
+@inject IJSRuntime JS
+@inject ProductPickerService PickerService
+
+<Drawer IsOpen="@IsOpen" Title="@Title" Subtitle="@Subtitle" OnClose="RequestCloseAsync">
+    <ChildContent>
+        @if (!string.IsNullOrEmpty(_error))
+        {
+            <div class="alert alert-error">@_error</div>
+        }
+
+        @if (_loading)
+        {
+            <div class="empty-state">Загрузка формы…</div>
+        }
+        else if (_isCatalog)
+        {
+            <div class="drawer-section">
+                <p class="drawer-section-title">@CatalogTitle</p>
+                <div class="drawer-grid">
+                    @switch (Kind)
+                    {
+                        case "product":
+                            <div class="field"><label for="cp-product-sku">Артикул (SKU)</label><input id="cp-product-sku" @bind="_productSku" placeholder="SKU-000123" /></div>
+                            <div class="field">
+                                <label for="cp-product-vat">Ставка НДС</label>
+                                <select id="cp-product-vat" @bind="_productVat">
+                                    <option value="0">Без НДС</option>
+                                    <option value="20">20%</option>
+                                    <option value="10">10%</option>
+                                </select>
+                            </div>
+                            <div class="field full"><label for="cp-product-name">Название</label><input id="cp-product-name" @bind="_productName" placeholder="Например, Наушники беспроводные" /></div>
+                            <div class="field full"><label for="cp-product-barcode">Штрихкод</label><input id="cp-product-barcode" @bind="_productBarcode" placeholder="Необязательно" /></div>
+                            <div class="field full">
+                                <label for="cp-product-unit">Единица измерения</label>
+                                <select id="cp-product-unit" @bind="_productUnitId">
+                                    @foreach (var u in _units)
+                                    {
+                                        <option value="@u.Id">@u.Name (@u.ShortName)</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field full"><label class="checkbox-line"><input type="checkbox" @bind="_productActive" /> Активен</label></div>
+                            break;
+                        case "warehouse":
+                            <div class="field"><label for="cp-wh-code">Код</label><input id="cp-wh-code" @bind="_whCode" placeholder="WH-04" /></div>
+                            <div class="field">
+                                <label for="cp-wh-kind">Тип</label>
+                                <select id="cp-wh-kind" @bind="_whKind">
+                                    @foreach (var k in Enum.GetValues<WarehouseKind>())
+                                    {
+                                        <option value="@k">@k.ToTitle()</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field full"><label for="cp-wh-name">Название</label><input id="cp-wh-name" @bind="_whName" placeholder="Например, Основной склад" /></div>
+                            <div class="field full"><label class="checkbox-line"><input type="checkbox" @bind="_whActive" /> Активен</label></div>
+                            break;
+                        case "unit":
+                            <div class="field"><label for="cp-unit-okei">Код ОКЕИ</label><input id="cp-unit-okei" @bind="_unitOkei" placeholder="796" /></div>
+                            <div class="field"><label for="cp-unit-short">Сокращение</label><input id="cp-unit-short" @bind="_unitShort" placeholder="шт" /></div>
+                            <div class="field full"><label for="cp-unit-name">Название</label><input id="cp-unit-name" @bind="_unitName" placeholder="Штука" /></div>
+                            <div class="field full"><label class="checkbox-line"><input type="checkbox" @bind="_unitFractional" /> Дробное количество</label></div>
+                            break;
+                        case "sku":
+                            <div class="field full">
+                                <label for="cp-sku-product">Товар</label>
+                                @if (_products.FirstOrDefault(p => p.Id == _skuProductId) is { } selectedProduct)
+                                {
+                                    <div class="product-selected">
+                                        <button id="cp-sku-product" type="button" class="product-selected-main"
+                                                title="Заменить товар" @onclick="PickSkuProductAsync">
+                                            <span class="product-selected-name">@ProductLabel(selectedProduct)</span>
+                                            <span class="product-replace">Заменить</span>
+                                        </button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <button id="cp-sku-product" type="button" class="product-add-btn" @onclick="PickSkuProductAsync">
+                                        <Icon Name="plus" /> Добавить товар
+                                    </button>
+                                }
+                            </div>
+                            <div class="field">
+                                <label for="cp-sku-marketplace">Маркетплейс</label>
+                                <select id="cp-sku-marketplace" @bind="_skuMarketplace">
+                                    @foreach (var mp in Enum.GetValues<Marketplace>())
+                                    {
+                                        <option value="@mp">@mp.ToTitle()</option>
+                                    }
+                                </select>
+                            </div>
+                            <div class="field"><label for="cp-sku-external">Внешний SKU</label><input id="cp-sku-external" @bind="_skuExternal" placeholder="OZ-00123" /></div>
+                            break;
+                    }
+                </div>
+            </div>
+        }
+        else if (_type is DocumentType type && _input is not null)
+        {
+            <div class="drawer-section">
+                <p class="drawer-section-title">Документ</p>
+                <div class="drawer-grid">
+                    <div class="field full">
+                        <label for="cp-doc-warehouse">@(type == DocumentType.Transfer ? "Склад-источник" : "Склад")</label>
+                        <select id="cp-doc-warehouse" value="@_input.WarehouseId" @onchange="OnWarehouseChanged">
+                            @foreach (var w in _warehouses)
+                            {
+                                <option value="@w.Id">@w.Name</option>
+                            }
+                        </select>
+                    </div>
+                    @if (type == DocumentType.Transfer)
+                    {
+                        <div class="field full">
+                            <label for="cp-doc-warehouse-to">Склад-получатель</label>
+                            <select id="cp-doc-warehouse-to" @bind="_input.WarehouseToId">
+                                @foreach (var w in _warehouses)
+                                {
+                                    <option value="@w.Id">@w.Name</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    @if (type == DocumentType.WriteOff)
+                    {
+                        <div class="field full">
+                            <label for="cp-doc-writeoff-reason">Причина списания</label>
+                            <select id="cp-doc-writeoff-reason" @bind="_input.WriteOffReason">
+                                @foreach (var r in Enum.GetValues<WriteOffReason>())
+                                {
+                                    <option value="@r">@r.ToTitle()</option>
+                                }
+                            </select>
+                        </div>
+                    }
+                    <div class="field full">
+                        <label for="cp-doc-date">Дата документа</label>
+                        <DateField Id="cp-doc-date" Class="input" @bind-Value="_input.DocDate" />
+                    </div>
+                    @if (type == DocumentType.Sale)
+                    {
+                        <div class="field">
+                            <label for="cp-sale-marketplace">Площадка</label>
+                            <select id="cp-sale-marketplace" @bind="_input.Marketplace">
+                                <option value="">— не указана —</option>
+                                @foreach (var mp in Enum.GetValues<Marketplace>())
+                                {
+                                    <option value="@mp">@mp.ToTitle()</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field">
+                            <label for="cp-sale-order">Внешний номер заказа</label>
+                            <input id="cp-sale-order" maxlength="100" placeholder="Необязательно" @bind="_input.ExternalOrderId" />
+                        </div>
+                        <div class="field">
+                            <label for="cp-sale-commission">Комиссия, ₽</label>
+                            <input id="cp-sale-commission" type="text" inputmode="decimal" placeholder="0,00" @bind="_input.CommissionAmount" />
+                        </div>
+                        <div class="field">
+                            <label for="cp-sale-logistics">Логистика, ₽</label>
+                            <input id="cp-sale-logistics" type="text" inputmode="decimal" placeholder="0,00" @bind="_input.LogisticsAmount" />
+                        </div>
+                    }
+                    @if (type == DocumentType.Receipt)
+                    {
+                        <div class="field full">
+                            <label for="cp-doc-receipt-kind">Тип прихода</label>
+                            <select id="cp-doc-receipt-kind" value="@_input.Kind" @onchange="OnReceiptKindChanged">
+                                @foreach (var kind in Enum.GetValues<ReceiptKind>())
+                                {
+                                    <option value="@kind">@kind.ToTitle()</option>
+                                }
+                            </select>
+                        </div>
+                        @if (_input.Kind == ReceiptKind.InTransit)
+                        {
+                            <div class="field full">
+                                <label for="cp-doc-delivery-date">Дата поставки</label>
+                                <input id="cp-doc-delivery-date" type="date"
+                                       value="@(_input.ExpectedDeliveryDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))"
+                                       @onchange="OnExpectedDeliveryDateChanged" />
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+
+            <div class="drawer-section">
+                <p class="drawer-section-title">Позиции</p>
+                <DocumentLineGrid Type="@type"
+                                  Lines="_input.Lines"
+                                  Products="_products"
+                                  WarehouseId="_input.WarehouseId"
+                                  Compact="true"
+                                  PreviewAmount="CalcPreview"
+                                  AvailableFor="AvailableFor"
+                                  UnitShortFor="UnitShort"
+                                  OnChanged="OnLinesChanged" />
+            </div>
+
+            <div class="drawer-section">
+                <p class="drawer-section-title">Комментарий</p>
+                <textarea class="input" rows="3" maxlength="1000" placeholder="Необязательно" @bind="_input.Comment" aria-label="Комментарий"></textarea>
+            </div>
+        }
+    </ChildContent>
+
+    <Footer>
+        <div class="drawer-foot-info">
+            @if (!_isCatalog && _type is not null && _input is not null)
+            {
+                <div class="drawer-total">
+                    <span>Предварительный итог</span>
+                    <strong class="num">@Fmt.Money(_input.Lines.Sum(CalcPreview))</strong>
+                </div>
+            }
+            <span class="hint">@Hint</span>
+        </div>
+        <div class="drawer-foot-actions">
+            <button class="btn btn-primary" type="button" disabled="@_saving || _loading" @onclick="SaveAsync">
+                @(_saving ? "Сохранение…" : SaveLabel)
+            </button>
+        </div>
+    </Footer>
+</Drawer>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public string? Kind { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private bool _loading;
+    private bool _saving;
+    private string? _error;
+    private string? _initializedKind;
+    private string? _snapshot;
+
+    private DocumentType? _type;
+    private DocumentInput? _input;
+    private bool _isCatalog;
+
+    private List<Warehouse> _warehouses = new();
+    private List<Product> _products = new();
+    private List<Unit> _units = new();
+    private Dictionary<int, Product> _productMap = new();
+    private Dictionary<int, Unit> _unitMap = new();
+    private Dictionary<(int WarehouseId, int ProductId), decimal> _available = new();
+
+    // Каталоги
+    private string _productSku = string.Empty;
+    private string _productName = string.Empty;
+    private string _productBarcode = string.Empty;
+    private int _productUnitId;
+    private decimal _productVat;
+    private bool _productActive = true;
+    private string _whCode = string.Empty;
+    private string _whName = string.Empty;
+    private WarehouseKind _whKind = WarehouseKind.Own;
+    private bool _whActive = true;
+    private string _unitOkei = string.Empty;
+    private string _unitName = string.Empty;
+    private string _unitShort = string.Empty;
+    private bool _unitFractional;
+    private int _skuProductId;
+    private Marketplace _skuMarketplace = Marketplace.Ozon;
+    private string _skuExternal = string.Empty;
+
+    private bool IsDoc => Kind is "sale" or "receipt" or "writeoff" or "issue" or "capitalization" or "transfer";
+
+    private string Title => Kind switch
+    {
+        "sale" => "Новая реализация",
+        "receipt" => "Новый приход",
+        "writeoff" => "Новое списание",
+        "issue" => "Новый расход",
+        "capitalization" => "Новое оприходование",
+        "transfer" => "Новое перемещение",
+        "product" => "Новый товар",
+        "warehouse" => "Новый склад",
+        "unit" => "Новая единица измерения",
+        "sku" => "Новый SKU маркетплейса",
+        _ => "Новая запись"
+    };
+
+    private string Subtitle => IsDoc ? "Черновик · можно вернуться позже" : "Справочник";
+
+    private string CatalogTitle => Kind switch
+    {
+        "product" => "Товар",
+        "warehouse" => "Склад",
+        "unit" => "Единица измерения",
+        _ => "SKU маркетплейса"
+    };
+
+    private string Hint => IsDoc ? "Черновик не повлияет на остатки" : "Запись появится в справочнике";
+
+    private string SaveLabel => IsDoc ? "Сохранить черновик" : "Добавить";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!IsOpen || Kind is null || Kind == _initializedKind)
+            return;
+
+        _initializedKind = Kind;
+        _error = null;
+        _loading = true;
+        _isCatalog = !IsDoc;
+        _type = IsDoc ? ParseDocType(Kind) : null;
+        _input = null;
+
+        try
+        {
+            _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            _products = (await Catalog.GetProductsAsync()).OrderBy(p => p.Sku).ToList();
+            _units = (await Catalog.GetUnitsAsync()).OrderBy(u => u.Name).ToList();
+            _productMap = _products.ToDictionary(p => p.Id);
+            _unitMap = _units.ToDictionary(u => u.Id);
+
+            if (_type is DocumentType type)
+            {
+                var firstWarehouse = _warehouses.FirstOrDefault(w => w.IsActive) ?? _warehouses.FirstOrDefault();
+                _input = new DocumentInput
+                {
+                    DocDate = DateOnly.FromDateTime(DateTime.Today),
+                    WarehouseId = firstWarehouse?.Id ?? 0,
+                    WarehouseToId = type == DocumentType.Transfer
+                        ? (_warehouses.FirstOrDefault(w => w.Id != firstWarehouse?.Id)?.Id ?? 0)
+                        : null,
+                    WriteOffReason = type == DocumentType.WriteOff ? WriteOffReason.Shortage : null,
+                    Lines = new List<DocumentLineInput>()
+                };
+                _input.Lines.Add(NewLine());
+
+                var lots = await Reports.GetLotsAsync(null, null, onlyAvailable: true);
+                _available = lots
+                    .Where(l => l.Quantity > 0m)
+                    .GroupBy(l => (l.WarehouseId, l.ProductId))
+                    .ToDictionary(g => g.Key, g => g.Sum(x => x.Quantity));
+            }
+            else
+            {
+                _productUnitId = _units.FirstOrDefault()?.Id ?? 0;
+                _skuProductId = _products.FirstOrDefault()?.Id ?? 0;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _loading = false;
+        }
+
+        _snapshot = BuildSnapshot();
+    }
+
+    private static DocumentType ParseDocType(string kind) => kind switch
+    {
+        "receipt" => DocumentType.Receipt,
+        "sale" => DocumentType.Sale,
+        "issue" => DocumentType.Issue,
+        "capitalization" => DocumentType.Capitalization,
+        "transfer" => DocumentType.Transfer,
+        _ => DocumentType.WriteOff
+    };
+
+    private string BuildSnapshot()
+    {
+        if (_isCatalog)
+        {
+            return string.Join("|",
+                Kind ?? string.Empty,
+                _productSku, _productName, _productBarcode,
+                _productUnitId.ToString(CultureInfo.InvariantCulture),
+                _productVat.ToString(CultureInfo.InvariantCulture),
+                _productActive.ToString(),
+                _whCode, _whName, _whKind.ToString(), _whActive.ToString(),
+                _unitOkei, _unitName, _unitShort, _unitFractional.ToString(),
+                _skuProductId.ToString(CultureInfo.InvariantCulture),
+                _skuMarketplace.ToString(), _skuExternal);
+        }
+
+        return _input is null ? string.Empty : JsonSerializer.Serialize(_input);
+    }
+
+    private string ProductLabel(Product p)
+    {
+        var sku = p.Sku?.Trim() ?? string.Empty;
+        var name = p.Name?.Trim() ?? string.Empty;
+        if (sku.Length > 0 && name.Length > 0) return $"{sku} · {name}";
+        if (sku.Length > 0) return sku;
+        if (name.Length > 0) return name;
+        return "Без названия";
+    }
+
+    private DocumentLineInput NewLine() => new()
+    {
+        ProductId = 0,
+        Quantity = 0m,
+        Price = 0m,
+        ConversionFactor = 1m
+    };
+
+    private void OnLinesChanged() => StateHasChanged();
+
+    private async Task PickSkuProductAsync()
+    {
+        var result = await PickerService.PickAsync(new ProductPickerRequest(
+            ProductPickerMode.Single,
+            null,
+            Array.Empty<int>()));
+        if (result is null || result.Items.Count == 0)
+            return;
+        _skuProductId = result.Items[0].ProductId;
+    }
+
+    private void OnWarehouseChanged(ChangeEventArgs e)
+    {
+        if (_input is null || !int.TryParse(e.Value?.ToString(), out var id)) return;
+        _input.WarehouseId = id;
+        foreach (var line in _input.Lines)
+            line.LotId = null;
+    }
+
+    private void OnReceiptKindChanged(ChangeEventArgs e)
+    {
+        if (_input is null || !Enum.TryParse<ReceiptKind>(e.Value?.ToString(), out var kind)) return;
+        _input.Kind = kind;
+        if (kind == ReceiptKind.Regular)
+            _input.ExpectedDeliveryDate = null;
+    }
+
+    private void OnExpectedDeliveryDateChanged(ChangeEventArgs e)
+    {
+        if (_input is null) return;
+        var text = e.Value?.ToString();
+        _input.ExpectedDeliveryDate =
+            DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                ? date
+                : null;
+    }
+
+    private decimal AvailableFor(int productId) =>
+        _available.TryGetValue((_input?.WarehouseId ?? 0, productId), out var q) ? q : 0m;
+
+    private string UnitShort(int productId)
+    {
+        var product = _productMap.GetValueOrDefault(productId);
+        if (product is null) return string.Empty;
+        return product.Unit?.ShortName ?? _unitMap.GetValueOrDefault(product.UnitId)?.ShortName ?? string.Empty;
+    }
+
+    private decimal CalcPreview(DocumentLineInput line)
+    {
+        if (_type is not DocumentType type) return 0m;
+        try
+        {
+            return DocumentRules.CalculateDraftAmount(
+                type, line.Quantity, line.ConversionFactor, line.Price, line.ReturnToOriginalLot);
+        }
+        catch (DomainException)
+        {
+            return 0m;
+        }
+    }
+
+    private async Task RequestCloseAsync()
+    {
+        if (!IsOpen)
+            return;
+
+        if (!_loading && !_saving && _snapshot is not null && BuildSnapshot() != _snapshot)
+        {
+            var confirmed = await JS.InvokeAsync<bool>(
+                "confirm",
+                "Есть несохранённые изменения. Закрыть панель без сохранения?");
+            if (!confirmed)
+                return;
+        }
+
+        await OnClose.InvokeAsync();
+        ResetFormState();
+    }
+
+    private void ResetFormState()
+    {
+        _initializedKind = null;
+        _input = null;
+        _snapshot = null;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        _saving = true;
+        _error = null;
+        try
+        {
+            if (_isCatalog)
+            {
+                await SaveCatalogAsync();
+            }
+            else if (_type is DocumentType type && _input is not null)
+            {
+                var result = await Documents.SaveDraftAsync(type, null, _input);
+                if (!result.IsSuccess)
+                {
+                    _error = result.Error;
+                    return;
+                }
+
+                var savedId = result.Value;
+                await OnClose.InvokeAsync();
+                ResetFormState();
+                Nav.NavigateTo($"/documents/{type}/{savedId}");
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+
+    private async Task SaveCatalogAsync()
+    {
+        switch (Kind)
+        {
+            case "product":
+            {
+                var result = await Catalog.SaveProductAsync(new ProductInput
+                {
+                    Sku = _productSku,
+                    Name = _productName,
+                    Barcode = _productBarcode,
+                    UnitId = _productUnitId,
+                    VatRate = _productVat,
+                    IsActive = _productActive
+                });
+                if (!result.IsSuccess) { _error = result.Error; return; }
+                await OnClose.InvokeAsync();
+                ResetFormState();
+                Nav.NavigateTo("/catalog/products");
+                break;
+            }
+            case "warehouse":
+            {
+                var result = await Catalog.SaveWarehouseAsync(new WarehouseInput
+                {
+                    Code = _whCode,
+                    Name = _whName,
+                    Kind = _whKind,
+                    IsActive = _whActive
+                });
+                if (!result.IsSuccess) { _error = result.Error; return; }
+                await OnClose.InvokeAsync();
+                ResetFormState();
+                Nav.NavigateTo("/catalog/warehouses");
+                break;
+            }
+            case "unit":
+            {
+                var result = await Catalog.SaveUnitAsync(new UnitInput
+                {
+                    OkeiCode = _unitOkei,
+                    Name = _unitName,
+                    ShortName = _unitShort,
+                    AllowsFractional = _unitFractional
+                });
+                if (!result.IsSuccess) { _error = result.Error; return; }
+                await OnClose.InvokeAsync();
+                ResetFormState();
+                Nav.NavigateTo("/catalog/units");
+                break;
+            }
+            case "sku":
+            {
+                var result = await Catalog.SaveMarketplaceSkuAsync(new MarketplaceSkuInput
+                {
+                    ProductId = _skuProductId,
+                    Marketplace = _skuMarketplace,
+                    ExternalSku = _skuExternal
+                });
+                if (!result.IsSuccess) { _error = result.Error; return; }
+                await OnClose.InvokeAsync();
+                ResetFormState();
+                Nav.NavigateTo("/catalog/marketplace-skus");
+                break;
+            }
+        }
+    }
+}

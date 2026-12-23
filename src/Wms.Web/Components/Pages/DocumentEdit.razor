@@ -44,23 +44,35 @@ else
 
         <div class="form-grid">
             <div class="form-field">
-                <label class="form-label">Дата документа</label>
-                <DateField @bind-Value="_input.DocDate" />
+                <label class="form-label" for="de-doc-date">Дата документа</label>
+                <DateField Id="de-doc-date" @bind-Value="_input.DocDate" />
             </div>
             <div class="form-field">
-                <label class="form-label">Склад</label>
-                <select class="input" value="@_input.WarehouseId" @onchange="OnWarehouseChanged">
+                <label class="form-label" for="de-doc-warehouse">@(type == DocumentType.Transfer ? "Склад-источник" : "Склад")</label>
+                <select id="de-doc-warehouse" class="input" value="@_input.WarehouseId" @onchange="OnWarehouseChanged">
                     @foreach (var w in _warehouses)
                     {
                         <option value="@w.Id">@w.Name (@w.Code)</option>
                     }
                 </select>
             </div>
+            @if (type == DocumentType.Transfer)
+            {
+                <div class="form-field">
+                    <label class="form-label" for="de-doc-warehouse-to">Склад-получатель</label>
+                    <select id="de-doc-warehouse-to" class="input" @bind="_input.WarehouseToId">
+                        @foreach (var w in _warehouses)
+                        {
+                            <option value="@w.Id">@w.Name (@w.Code)</option>
+                        }
+                    </select>
+                </div>
+            }
             @if (type == DocumentType.WriteOff)
             {
                 <div class="form-field">
-                    <label class="form-label">Причина списания</label>
-                    <select class="input" @bind="_input.WriteOffReason">
+                    <label class="form-label" for="de-doc-writeoff-reason">Причина списания</label>
+                    <select id="de-doc-writeoff-reason" class="input" @bind="_input.WriteOffReason">
                         @foreach (var reason in Enum.GetValues<WriteOffReason>())
                         {
                             <option value="@reason">@reason.ToTitle()</option>
@@ -68,12 +80,71 @@ else
                     </select>
                 </div>
             }
+            @if (type == DocumentType.Receipt)
+            {
+                <div class="form-field">
+                    <label class="form-label" for="de-doc-receipt-kind">Тип прихода</label>
+                    <select id="de-doc-receipt-kind" class="input" value="@_input.Kind" @onchange="OnReceiptKindChanged">
+                        @foreach (var kind in Enum.GetValues<ReceiptKind>())
+                        {
+                            <option value="@kind">@kind.ToTitle()</option>
+                        }
+                    </select>
+                </div>
+                @if (_input.Kind == ReceiptKind.InTransit)
+                {
+                    <div class="form-field">
+                        <label class="form-label" for="de-doc-delivery-date">Дата поставки</label>
+                        <input id="de-doc-delivery-date" type="date" class="input"
+                               value="@(_input.ExpectedDeliveryDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))"
+                               @onchange="OnExpectedDeliveryDateChanged" />
+                    </div>
+                }
+            }
             <div class="form-field form-field-wide">
-                <label class="form-label">Комментарий</label>
-                <input class="input" maxlength="1000" placeholder="Необязательно" @bind="_input.Comment" />
+                <label class="form-label" for="de-doc-comment">Комментарий</label>
+                <input id="de-doc-comment" class="input" maxlength="1000" placeholder="Необязательно" @bind="_input.Comment" />
             </div>
         </div>
     </section>
+
+    @if (type == DocumentType.Sale)
+    {
+        <section class="card">
+            <details open>
+                <summary class="card-head" style="cursor:pointer">
+                    <div>
+                        <h2>Удержания площадки</h2>
+                        <p class="muted">Необязательный блок: площадка, внешний заказ и удержания на документ в целом. Комиссия и логистика создадут записи в регистре затрат при проведении и распределятся на строки по выручке.</p>
+                    </div>
+                </summary>
+                <div class="form-grid">
+                    <div class="form-field">
+                        <label class="form-label" for="de-sale-marketplace">Площадка</label>
+                        <select id="de-sale-marketplace" class="input" @bind="_input.Marketplace">
+                            <option value="">— не указана —</option>
+                            @foreach (var mp in Enum.GetValues<Marketplace>())
+                            {
+                                <option value="@mp">@mp.ToTitle()</option>
+                            }
+                        </select>
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label" for="de-sale-order">Внешний номер заказа</label>
+                        <input id="de-sale-order" class="input" maxlength="100" placeholder="Необязательно" @bind="_input.ExternalOrderId" />
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label" for="de-sale-commission">Комиссия, ₽</label>
+                        <input id="de-sale-commission" class="input input-num" type="text" inputmode="decimal" placeholder="0,00" @bind="_input.CommissionAmount" />
+                    </div>
+                    <div class="form-field">
+                        <label class="form-label" for="de-sale-logistics">Логистика, ₽</label>
+                        <input id="de-sale-logistics" class="input input-num" type="text" inputmode="decimal" placeholder="0,00" @bind="_input.LogisticsAmount" />
+                    </div>
+                </div>
+            </details>
+        </section>
+    }
 
     <section class="card">
         <div class="card-head">
@@ -86,176 +157,50 @@ else
                     }
                     else if (type == DocumentType.Receipt)
                     {
-                        <span>Цена указывается за единицу хранения. Партия создаётся с количеством = количество × коэффициент по цене строки.</span>
+                        if (_input.Kind == ReceiptKind.InTransit)
+                        {
+                            <span>Товар в пути: после проведения строки попадут в регистр «В пути» и не изменят остатки и себестоимость до оприходования.</span>
+                        }
+                        else
+                        {
+                            <span>Цена указывается за единицу хранения. Партия создаётся с количеством = количество × коэффициент по цене строки.</span>
+                        }
                     }
                     else if (type == DocumentType.Capitalization)
                     {
                         <span>Без возврата в партию создаётся новая партия по цене строки. Возврат в исходную партию требует выбрать партию и не превышает нетто списанное из неё количество.</span>
                     }
+                    else if (type == DocumentType.Transfer)
+                    {
+                        <span>Количество — в единицах товара. Со склада-источника списание идёт по FIFO; на склад-получатель создаётся партия с той же себестоимостью.</span>
+                    }
                     else
                     {
-                        <span>Количество — в единицах товара. Партия не выбрана — списание по FIFO; можно указать конкретную партию. Сумма определяется при проведении.</span>
+                        <span>Количество — в единицах товара. Партия не выбрана — списание по FIFO; можно указать конкретную партию. Себестоимость определяется при проведении.</span>
                     }
                 </p>
             </div>
         </div>
 
-        <div class="table-wrap">
-            <table class="table edit-table">
-                <thead>
-                    <tr>
-                        <th>№</th>
-                        <th style="min-width: 260px">Товар</th>
-                        <th style="width: 110px">Кол-во</th>
-                        <th style="width: 95px">Коэф.</th>
-                        @if (type == DocumentType.Sale)
-                        {
-                            <th style="width: 130px">Цена продажи</th>
-                            <th style="min-width: 190px">Партия</th>
-                            <th style="width: 150px">Площадка</th>
-                            <th style="min-width: 160px">Внешний заказ</th>
-                        }
-                        else if (type == DocumentType.Receipt)
-                        {
-                            <th style="width: 150px">Цена за ед. хранения</th>
-                        }
-                        else if (type == DocumentType.Capitalization)
-                        {
-                            <th style="width: 130px">Возврат в партию</th>
-                            <th style="min-width: 200px">Партия / цена</th>
-                        }
-                        else
-                        {
-                            <th style="min-width: 200px">Партия</th>
-                        }
-                        <th class="num" style="width: 130px">Сумма</th>
-                        <th style="width: 44px"></th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @for (var i = 0; i < _input.Lines.Count; i++)
-                    {
-                        var line = _input.Lines[i];
-                        var number = i + 1;
-                        <tr>
-                            <td class="muted">@number</td>
-                            <td>
-                                <select class="input" value="@line.ProductId" @onchange="e => OnProductChanged(line, e)">
-                                    @foreach (var p in _products)
-                                    {
-                                        <option value="@p.Id">@p.Sku · @p.Name@(p.IsActive ? string.Empty : " (неактивен)")</option>
-                                    }
-                                </select>
-                                <div class="cell-sub">Единица: @UnitShort(line.ProductId)</div>
-                            </td>
-                            <td>
-                                <input class="input input-num" type="text" inputmode="decimal" @bind="line.Quantity" />
-                            </td>
-                            <td>
-                                <input class="input input-num" type="text" inputmode="decimal" @bind="line.ConversionFactor" />
-                            </td>
-
-                            @if (type == DocumentType.Sale)
-                            {
-                                <td>
-                                    <input class="input input-num" type="text" inputmode="decimal" @bind="line.Price" />
-                                </td>
-                                <td>
-                                    <select class="input" @bind="line.LotId">
-                                        <option value="">FIFO (авто)</option>
-                                        @foreach (var lot in LotsFor(line))
-                                        {
-                                            <option value="@lot.LotId">№@lot.LotId · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
-                                        }
-                                    </select>
-                                </td>
-                                <td>
-                                    <select class="input" @bind="line.Marketplace">
-                                        <option value="">— нет —</option>
-                                        @foreach (var mp in Enum.GetValues<Marketplace>())
-                                        {
-                                            <option value="@mp">@mp.ToTitle()</option>
-                                        }
-                                    </select>
-                                </td>
-                                <td>
-                                    <input class="input" maxlength="100" placeholder="Номер заказа" @bind="line.ExternalOrderId" />
-                                </td>
-                            }
-                            else if (type == DocumentType.Receipt)
-                            {
-                                <td>
-                                    <input class="input input-num" type="text" inputmode="decimal" @bind="line.Price" />
-                                </td>
-                            }
-                            else if (type == DocumentType.Capitalization)
-                            {
-                                <td>
-                                    <label class="checkbox-line">
-                                        <input type="checkbox" checked="@line.ReturnToOriginalLot" @onchange="e => OnReturnToggle(line, e)" />
-                                        <span>в исходную</span>
-                                    </label>
-                                </td>
-                                <td>
-                                    @if (line.ReturnToOriginalLot)
-                                    {
-                                        <select class="input" @bind="line.LotId">
-                                            <option value="">Выберите партию</option>
-                                            @foreach (var lot in LotsFor(line))
-                                            {
-                                                <option value="@lot.LotId">№@lot.LotId · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
-                                            }
-                                        </select>
-                                    }
-                                    else
-                                    {
-                                        <input class="input input-num" type="text" inputmode="decimal" @bind="line.Price" placeholder="Цена за ед. хранения" />
-                                    }
-                                </td>
-                            }
-                            else
-                            {
-                                <td>
-                                    <select class="input" @bind="line.LotId">
-                                        <option value="">FIFO (авто)</option>
-                                        @foreach (var lot in LotsFor(line))
-                                        {
-                                            <option value="@lot.LotId">№@lot.LotId · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
-                                        }
-                                    </select>
-                                </td>
-                            }
-
-                            <td class="num nowrap">
-                                @if (IsCostCalculated(type, line))
-                                {
-                                    <span class="muted">@(type == DocumentType.Capitalization ? "по цене партии" : "по FIFO")</span>
-                                }
-                                else
-                                {
-                                    @Fmt.Money(CalcPreview(line))
-                                }
-                            </td>
-                            <td>
-                                <button type="button" class="icon-btn" title="Удалить строку" disabled="@(_input.Lines.Count <= 1)"
-                                        @onclick="() => RemoveLine(line)">✕</button>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
+        <DocumentLineGrid Type="@type"
+                          Lines="_input.Lines"
+                          Products="_products"
+                          Lots="_lots"
+                          WarehouseId="_input.WarehouseId"
+                          Compact="false"
+                          PreviewAmount="CalcPreview"
+                          UnitShortFor="UnitShort"
+                          OnChanged="OnLinesChanged" />
 
         <div class="edit-footer">
-            <button type="button" class="btn btn-ghost" @onclick="AddLine">＋ Добавить строку</button>
             <div class="edit-total">
-                <span class="muted">Предварительная сумма:</span>
-                <strong>@Fmt.Money(_input.Lines.Sum(CalcPreview))</strong>
+                <span class="muted">Предварительный итог:</span>
+                <strong class="num">@Fmt.Money(_input.Lines.Sum(CalcPreview))</strong>
             </div>
         </div>
-        @if (type is DocumentType.Issue or DocumentType.WriteOff)
+        @if (type is DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer)
         {
-            <div class="card-foot muted">Итоговая сумма и себестоимость будут рассчитаны по FIFO при проведении документа.</div>
+            <div class="card-foot muted">Итоговая себестоимость будет рассчитана по FIFO при проведении документа.</div>
         }
     </section>
 
@@ -326,18 +271,18 @@ else
             }
             else
             {
-                var firstProduct = _products.FirstOrDefault(p => p.IsActive) ?? _products.FirstOrDefault();
                 var firstWarehouse = _warehouses.FirstOrDefault(w => w.IsActive) ?? _warehouses.FirstOrDefault();
                 _input = new DocumentInput
                 {
                     DocDate = DateOnly.FromDateTime(DateTime.Today),
                     WarehouseId = firstWarehouse?.Id ?? 0,
+                    WarehouseToId = type == DocumentType.Transfer
+                        ? (_warehouses.FirstOrDefault(w => w.Id != firstWarehouse?.Id)?.Id ?? 0)
+                        : null,
                     WriteOffReason = type == DocumentType.WriteOff ? WriteOffReason.Shortage : null,
                     Lines = new List<DocumentLineInput>()
                 };
-                var line = NewLine();
-                line.ProductId = firstProduct?.Id ?? 0;
-                _input.Lines.Add(line);
+                _input.Lines.Add(NewLine());
                 _number = null;
             }
         }
@@ -354,8 +299,8 @@ else
 
     private DocumentLineInput NewLine() => new()
     {
-        ProductId = _products.FirstOrDefault(p => p.IsActive)?.Id ?? _products.FirstOrDefault()?.Id ?? 0,
-        Quantity = 1m,
+        ProductId = 0,
+        Quantity = 0m,
         Price = 0m,
         ConversionFactor = 1m
     };
@@ -368,15 +313,6 @@ else
         if (product is null) return string.Empty;
         return product.Unit?.ShortName ?? _unitMap.GetValueOrDefault(product.UnitId)?.ShortName ?? string.Empty;
     }
-
-    private IEnumerable<LotRow> LotsFor(DocumentLineInput line) =>
-        _lots.Where(l => l.ProductId == line.ProductId &&
-                         l.WarehouseId == _input!.WarehouseId &&
-                         l.Quantity > 0m);
-
-    private static bool IsCostCalculated(DocumentType type, DocumentLineInput line) =>
-        type is DocumentType.Issue or DocumentType.WriteOff ||
-        (type == DocumentType.Capitalization && line.ReturnToOriginalLot);
 
     private decimal CalcPreview(DocumentLineInput line)
     {
@@ -392,16 +328,7 @@ else
         }
     }
 
-    private void AddLine()
-    {
-        _input?.Lines.Add(NewLine());
-    }
-
-    private void RemoveLine(DocumentLineInput line)
-    {
-        if (_input is null || _input.Lines.Count <= 1) return;
-        _input.Lines.Remove(line);
-    }
+    private void OnLinesChanged() => StateHasChanged();
 
     private void OnWarehouseChanged(ChangeEventArgs e)
     {
@@ -411,24 +338,22 @@ else
             line.LotId = null;
     }
 
-    private void OnProductChanged(DocumentLineInput line, ChangeEventArgs e)
+    private void OnReceiptKindChanged(ChangeEventArgs e)
     {
-        if (!int.TryParse(e.Value?.ToString(), out var id)) return;
-        line.ProductId = id;
-        line.LotId = null;
+        if (_input is null || !Enum.TryParse<ReceiptKind>(e.Value?.ToString(), out var kind)) return;
+        _input.Kind = kind;
+        if (kind == ReceiptKind.Regular)
+            _input.ExpectedDeliveryDate = null;
     }
 
-    private void OnReturnToggle(DocumentLineInput line, ChangeEventArgs e)
+    private void OnExpectedDeliveryDateChanged(ChangeEventArgs e)
     {
-        line.ReturnToOriginalLot = e.Value is bool value && value;
-        if (line.ReturnToOriginalLot)
-        {
-            line.Price = 0m;
-        }
-        else
-        {
-            line.LotId = null;
-        }
+        if (_input is null) return;
+        var text = e.Value?.ToString();
+        _input.ExpectedDeliveryDate =
+            DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+                ? date
+                : null;
     }
 
     private string ListUrl() =>

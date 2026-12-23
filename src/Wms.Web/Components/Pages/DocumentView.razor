@@ -18,6 +18,19 @@ else if (_doc is null)
 else
 {
     var doc = _doc;
+    var isSale = doc.DocType == DocumentType.Sale;
+    var amountTitle = doc.DocType switch
+    {
+        DocumentType.Sale => "Выручка",
+        DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer => "Себестоимость",
+        _ => "Стоимость"
+    };
+    var documentTotalTitle = doc.DocType switch
+    {
+        DocumentType.Sale => "Выручка по документу",
+        DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer => "Себестоимость по документу",
+        _ => "Стоимость по документу"
+    };
     <div class="page-head">
         <div>
             <a class="back-link" href="@ListUrl()">← @doc.DocType.PluralTitle()</a>
@@ -39,6 +52,10 @@ else
                 {
                     <span class="badge badge-neutral">Причина: @reason.ToTitle()</span>
                 }
+                @if (doc.IsInTransit)
+                {
+                    <span class="badge badge-transit">В пути</span>
+                }
             </div>
         </div>
         <div class="page-actions">
@@ -50,6 +67,10 @@ else
             }
             else if (!doc.IsReversed)
             {
+                @if (doc.IsInTransit && doc.TransitItems.Any(t => t.Status == TransitStatus.InTransit))
+                {
+                    <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="OpenArrive">Оприходовать</button>
+                }
                 <button type="button" class="btn btn-warning-ghost" disabled="@_busy" @onclick="() => _confirmReverse = true">Сторнировать</button>
             }
         </div>
@@ -84,13 +105,38 @@ else
             <div>
                 <strong>Сторнировать документ № @doc.Number?</strong>
                 <div class="muted">
-                    Будут созданы обратные движения со ссылкой на исходные. Партии и остатки вернутся к состоянию до проведения;
-                    документ останется в статусе «Проведён» с отметкой о сторно.
+                    @if (doc.IsInTransit)
+                    {
+                        <span>Строки в пути будут переведены в статус «Отменён». Остатки и себестоимость не изменятся; созданные при оприходовании движения будут сторнированы.</span>
+                    }
+                    else
+                    {
+                        <span>Будут созданы обратные движения со ссылкой на исходные. Партии и остатки вернутся к состоянию до проведения;
+                        документ останется в статусе «Проведён» с отметкой о сторно.</span>
+                    }
                 </div>
             </div>
             <div class="confirm-actions">
                 <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _confirmReverse = false">Отмена</button>
                 <button type="button" class="btn btn-warning btn-sm" disabled="@_busy" @onclick="ReverseAsync">Подтвердить сторно</button>
+            </div>
+        </div>
+    }
+
+    @if (_confirmArrive)
+    {
+        <div class="confirm-panel">
+            <div>
+                <strong>Оприходовать товар в пути?</strong>
+                <div class="muted">Будут созданы партии и движения прихода датой фактического поступления.</div>
+                <div class="form-field" style="margin-top:10px; max-width:220px">
+                    <label class="form-label">Фактическая дата поступления</label>
+                    <DateField @bind-Value="_arrivalDate" />
+                </div>
+            </div>
+            <div class="confirm-actions">
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _confirmArrive = false">Отмена</button>
+                <button type="button" class="btn btn-primary btn-sm" disabled="@_busy" @onclick="ArriveAsync">Оприходовать</button>
             </div>
         </div>
     }
@@ -105,6 +151,20 @@ else
     {
         <div class="alert alert-info">Черновик не влияет на остатки и показатели. Движения будут созданы только при проведении.</div>
     }
+    else if (doc.IsInTransit && doc.TransitItems.Any(t => t.Status == TransitStatus.InTransit))
+    {
+        <div class="alert alert-info">
+            <strong>Товар в пути — остатки и себестоимость не затронуты.</strong>
+            @if (doc.ExpectedDeliveryDate is DateOnly expectedDelivery)
+            {
+                <span> Ожидаемая дата поставки: @Fmt.Date(expectedDelivery).</span>
+            }
+        </div>
+    }
+    else if (doc.IsInTransit && doc.TransitItems.Any(t => t.Status == TransitStatus.Arrived))
+    {
+        <div class="alert alert-success">Товар оприходован: партии и движения прихода созданы датой фактического поступления.</div>
+    }
 
     <section class="card">
         <div class="info-grid">
@@ -113,8 +173,15 @@ else
                 <span class="info-value">@Fmt.Date(doc.DocDate)</span>
             </div>
             <div class="info-item">
-                <span class="info-label">Склад</span>
-                <span class="info-value">@doc.WarehouseName <span class="cell-sub">@doc.WarehouseCode</span></span>
+                <span class="info-label">@(doc.WarehouseToName is null ? "Склад" : "Склады")</span>
+                <span class="info-value">
+                    @doc.WarehouseName <span class="cell-sub">@doc.WarehouseCode</span>
+                    @if (doc.WarehouseToName is not null)
+                    {
+                        <span> → </span>
+                        @doc.WarehouseToName <span class="cell-sub">@doc.WarehouseToCode</span>
+                    }
+                </span>
             </div>
             <div class="info-item">
                 <span class="info-label">Создан</span>
@@ -129,9 +196,38 @@ else
                 <span class="info-value">@(doc.ReversedAt is null ? "—" : Fmt.When(doc.ReversedAt.Value))</span>
             </div>
             <div class="info-item">
-                <span class="info-label">Сумма по документу</span>
+                <span class="info-label">@documentTotalTitle</span>
                 <span class="info-value info-value-strong">@Fmt.Money(doc.TotalAmount)</span>
             </div>
+            @if (doc.DocType == DocumentType.Sale)
+            {
+                <div class="info-item">
+                    <span class="info-label">Площадка</span>
+                    <span class="info-value">@(doc.Marketplace is Marketplace mp ? mp.ToTitle() : "—")</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Внешний заказ</span>
+                    <span class="info-value">@(string.IsNullOrWhiteSpace(doc.ExternalOrderId) ? "—" : doc.ExternalOrderId)</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Комиссия / логистика</span>
+                    <span class="info-value">
+                        @Fmt.Money(doc.CommissionAmount ?? 0m) / @Fmt.Money(doc.LogisticsAmount ?? 0m)
+                        <a class="cell-sub" href="@($"/expenses?from={Fmt.Iso(doc.DocDate)}&to={Fmt.Iso(doc.DocDate)}&saleId={doc.Id}")">затраты →</a>
+                    </span>
+                </div>
+            }
+            @if (doc.IsInTransit)
+            {
+                <div class="info-item">
+                    <span class="info-label">Дата поставки</span>
+                    <span class="info-value">@(doc.ExpectedDeliveryDate is DateOnly expected ? Fmt.Date(expected) : "—")</span>
+                </div>
+                <div class="info-item">
+                    <span class="info-label">Фактическая дата поступления</span>
+                    <span class="info-value">@(doc.ArrivedAt is DateOnly arrived ? Fmt.Date(arrived) : "—")</span>
+                </div>
+            }
             <div class="info-item info-item-wide">
                 <span class="info-label">Комментарий</span>
                 <span class="info-value">@(string.IsNullOrWhiteSpace(doc.Comment) ? "—" : doc.Comment)</span>
@@ -146,7 +242,7 @@ else
                 <p class="muted">
                     @if (doc.DocType == DocumentType.Sale)
                     {
-                        <span>Цена — цена продажи; сумма строки — выручка. Себестоимость определяется по FIFO при проведении.</span>
+                        <span>Цена — цена продажи; выручка и себестоимость по FIFO позволяют видеть маржу по каждой строке.</span>
                     }
                     else if (doc.DocType == DocumentType.Receipt)
                     {
@@ -156,9 +252,13 @@ else
                     {
                         <span>Возврат в исходную партию идёт по цене этой партии; новая партия — по цене строки.</span>
                     }
+                    else if (doc.DocType == DocumentType.Transfer)
+                    {
+                        <span>Списание со склада-источника по FIFO и оприходование на склад-получатель по той же себестоимости.</span>
+                    }
                     else
                     {
-                        <span>Сумма строки — себестоимость по FIFO, рассчитанная при проведении.</span>
+                        <span>Стоимость строки — себестоимость по FIFO, рассчитанная при проведении.</span>
                     }
                 </p>
             </div>
@@ -173,7 +273,12 @@ else
                         <th class="num">Кол-во</th>
                         <th class="num">Коэф.</th>
                         <th class="num">Цена</th>
-                        <th class="num">Сумма</th>
+                        <th class="num">@amountTitle</th>
+                        @if (isSale)
+                        {
+                            <th class="num">Себестоимость</th>
+                            <th class="num">Маржа</th>
+                        }
                         <th>Партия / расшифровка по партиям</th>
                     </tr>
                 </thead>
@@ -203,7 +308,26 @@ else
                                 }
                             </td>
                             <td class="num nowrap">@Fmt.Money(line.Amount)</td>
+                            @if (isSale)
+                            {
+                                var cost = LineCost(line);
+                                var margin = cost is decimal lineCost && line.Amount != 0m
+                                    ? (line.Amount - lineCost) / line.Amount * 100m
+                                    : (decimal?)null;
+                                <td class="num nowrap">@(cost is decimal c ? Fmt.Money(c) : "—")</td>
+                                <td class="num nowrap">@(margin is decimal m ? Fmt.Percent(m) : "—")</td>
+                            }
                             <td>
+                                @if (line.TransitStatus is TransitStatus transitStatus)
+                                {
+                                    <div class="badge-row" style="margin:0 0 6px">
+                                        <span class="badge @(transitStatus == TransitStatus.InTransit ? "badge-transit" : transitStatus == TransitStatus.Arrived ? "badge-posted" : "badge-reversed")">@transitStatus.ToTitle()</span>
+                                        @if (transitStatus == TransitStatus.InTransit && line.ExpectedDeliveryDate is DateOnly expectedLineDate && expectedLineDate < DateOnly.FromDateTime(DateTime.Today))
+                                        {
+                                            <span class="badge badge-overdue">Просрочено</span>
+                                        }
+                                    </div>
+                                }
                                 @if (line.Allocations.Count > 0)
                                 {
                                     <div class="alloc-list">
@@ -211,17 +335,20 @@ else
                                         {
                                             <div class="alloc-item @(a.IsReversal ? "alloc-reversal" : string.Empty)">
                                                 <span class="tag @(a.IsReversal ? "tag-reversal" : string.Empty)">@(a.IsReversal ? "восстановлено" : "списано")</span>
-                                                <a href="@($"/lots/{a.LotId}")">Партия №@a.LotId</a>
+                                                <a href="@($"/lots/{a.LotId}")">Партия №@a.LotNumber</a>
                                                 от @Fmt.Date(a.LotDocDate):
                                                 @Fmt.Qty(a.Quantity) @line.UnitShortName × @Fmt.Money(a.UnitCost) = <strong>@Fmt.Money(a.Amount)</strong>
                                             </div>
                                         }
+                                        <div class="cell-sub">
+                                            Итого по партиям: <strong>@Fmt.Money(line.Allocations.Where(a => !a.IsReversal).Sum(a => a.Amount))</strong>
+                                        </div>
                                     </div>
                                 }
                                 else if (line.LotId is int lotId)
                                 {
                                     <div>
-                                        <a href="@($"/lots/{lotId}")">Партия №@lotId</a>
+                                        <a href="@($"/lots/{lotId}")">Партия №@(line.LotNumber ?? lotId)</a>
                                         @if (line.LotDocDate is DateOnly lotDate)
                                         {
                                             <span>от @Fmt.Date(lotDate)</span>
@@ -238,7 +365,7 @@ else
                                 }
                                 else
                                 {
-                                    <span class="muted">@(doc.Status == DocumentStatus.Posted && (doc.DocType is DocumentType.Sale or DocumentType.Issue or DocumentType.WriteOff) ? "FIFO" : "—")</span>
+                                    <span class="muted">@(doc.Status == DocumentStatus.Posted && (doc.DocType is DocumentType.Sale or DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer) ? "FIFO" : "—")</span>
                                 }
                             </td>
                         </tr>
@@ -248,6 +375,16 @@ else
                     <tr>
                         <td colspan="5">Итого по документу</td>
                         <td class="num">@Fmt.Money(doc.TotalAmount)</td>
+                        @if (isSale)
+                        {
+                            var saleCosts = doc.Lines.Select(LineCost).Where(c => c.HasValue).Select(c => c!.Value).ToList();
+                            var totalCost = saleCosts.Sum();
+                            var totalMargin = doc.TotalAmount == 0m || saleCosts.Count == 0
+                                ? (decimal?)null
+                                : (doc.TotalAmount - totalCost) / doc.TotalAmount * 100m;
+                            <td class="num">@(saleCosts.Count == 0 ? "—" : Fmt.Money(totalCost))</td>
+                            <td class="num">@(totalMargin is decimal m ? Fmt.Percent(m) : "—")</td>
+                        }
                         <td></td>
                     </tr>
                 </tfoot>
@@ -261,7 +398,7 @@ else
             <div class="card-head">
                 <div>
                     <h2>Движения регистра</h2>
-                    <p class="muted">StockMovement — единственный источник истины по остаткам и себестоимости.</p>
+                    <p class="muted">Остатки и себестоимость рассчитываются по движениям документов.</p>
                 </div>
             </div>
             <div class="table-wrap">
@@ -270,10 +407,11 @@ else
                         <tr>
                             <th>ID</th>
                             <th>Операция</th>
+                            <th>Склад</th>
                             <th>Товар</th>
                             <th>Партия</th>
                             <th class="num">Количество</th>
-                            <th class="num">Сумма</th>
+                            <th class="num">Себестоимость</th>
                             <th>Создано</th>
                         </tr>
                     </thead>
@@ -292,6 +430,7 @@ else
                                         <span class="badge badge-posted">Проведение</span>
                                     }
                                 </td>
+                                <td>@m.WarehouseName</td>
                                 <td>
                                     <div>@m.ProductName</div>
                                     <div class="cell-sub">@m.Sku</div>
@@ -299,11 +438,25 @@ else
                                 <td>
                                     @if (m.LotId is int mid)
                                     {
-                                        <a href="@($"/lots/{mid}")">№@mid</a>
+                                        <a href="@($"/lots/{mid}")">№@(m.LotNumber ?? mid)</a>
+                                    }
+                                    else if (m.Allocations.Count > 0)
+                                    {
+                                        <div class="alloc-list">
+                                            @foreach (var a in m.Allocations.OrderBy(a => a.LotNumber))
+                                            {
+                                                <div class="alloc-item @(a.IsReversal ? "alloc-reversal" : string.Empty)">
+                                                    <a href="@($"/lots/{a.LotId}")">Партия №@a.LotNumber</a>
+                                                    от @Fmt.Date(a.LotDocDate):
+                                                    @Fmt.Qty(a.Quantity) @m.UnitShortName × @Fmt.Money(a.UnitCost)
+                                                    = <strong>@Fmt.Money(a.Amount)</strong>
+                                                </div>
+                                            }
+                                        </div>
                                     }
                                     else
                                     {
-                                        <span class="muted">по партиям (FIFO)</span>
+                                        <span class="muted">—</span>
                                     }
                                 </td>
                                 <td class="num nowrap @(m.Quantity < 0 ? "neg" : "pos")">@Fmt.QtySigned(m.Quantity) @m.UnitShortName</td>
@@ -328,6 +481,8 @@ else
     private bool _busy;
     private bool _confirmDelete;
     private bool _confirmReverse;
+    private bool _confirmArrive;
+    private DateOnly _arrivalDate = DateOnly.FromDateTime(DateTime.Today);
     private string? _loadedKey;
 
     protected override async Task OnParametersSetAsync()
@@ -340,6 +495,7 @@ else
             _message = null;
             _confirmDelete = false;
             _confirmReverse = false;
+            _confirmArrive = false;
         }
 
         await LoadAsync();
@@ -379,6 +535,13 @@ else
         _ => false
     };
 
+    /// <summary>Себестоимость строки реализации по фактическим списаниям (LotConsumption).</summary>
+    private static decimal? LineCost(DocumentLineView line)
+    {
+        var allocations = line.Allocations.Where(a => !a.IsReversal).ToList();
+        return allocations.Count == 0 ? null : allocations.Sum(a => a.Amount);
+    }
+
     private async Task PostAsync()
     {
         if (_doc is null) return;
@@ -394,6 +557,35 @@ else
         }
 
         _message = "Документ проведён. Движения и себестоимость рассчитаны.";
+        await LoadAsync();
+    }
+
+    private void OpenArrive()
+    {
+        if (_doc is null) return;
+        _error = null;
+        _message = null;
+        _confirmArrive = true;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _arrivalDate = today < _doc.DocDate ? _doc.DocDate : today;
+    }
+
+    private async Task ArriveAsync()
+    {
+        if (_doc is null) return;
+        _busy = true;
+        _error = null;
+        _message = null;
+        _confirmArrive = false;
+        var result = await Posting.ArriveReceiptAsync(_doc.Id, _arrivalDate);
+        _busy = false;
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            return;
+        }
+
+        _message = "Товар в пути оприходован: созданы партии и движения прихода.";
         await LoadAsync();
     }
 

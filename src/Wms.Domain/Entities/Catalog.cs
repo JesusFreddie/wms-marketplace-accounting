@@ -32,6 +32,15 @@ public class Product
     public decimal VatRate { get; set; }
     public bool IsActive { get; set; } = true;
 
+    /// <summary>Штрихкод (необязателен), участвует в поиске и ранжировании.</summary>
+    public string? Barcode { get; set; }
+
+    /// <summary>
+    /// Денормализованный текст для поиска: SKU, наименование, штрихкод и внешние SKU площадок
+    /// в нижнем регистре, разделители приведены к пробелам.
+    /// </summary>
+    public string SearchText { get; set; } = string.Empty;
+
     public Unit? Unit { get; set; }
 }
 

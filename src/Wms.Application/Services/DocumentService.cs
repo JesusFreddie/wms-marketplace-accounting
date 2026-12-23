@@ -59,10 +59,47 @@ public sealed class DocumentService
             _ = await uow.Warehouses.GetByIdAsync(input.WarehouseId, ct)
                 ?? throw new DomainException("Выберите склад.");
 
+            if (type == DocumentType.Transfer)
+            {
+                if (input.WarehouseToId is not int warehouseToId)
+                    throw new DomainException("Выберите склад-получатель.");
+                if (warehouseToId == input.WarehouseId)
+                    throw new DomainException("Склад-источник и склад-получатель должны различаться.");
+                _ = await uow.Warehouses.GetByIdAsync(warehouseToId, ct)
+                    ?? throw new DomainException("Склад-получатель не найден.");
+            }
+
             if (type == DocumentType.WriteOff &&
                 (input.WriteOffReason is null || !Enum.IsDefined(typeof(WriteOffReason), input.WriteOffReason.Value)))
             {
                 throw new DomainException("Укажите причину списания.");
+            }
+
+            if (type == DocumentType.Sale)
+            {
+                if (input.CommissionAmount is < 0m)
+                    throw new DomainException("Комиссия не может быть отрицательной.");
+                if (input.LogisticsAmount is < 0m)
+                    throw new DomainException("Логистика не может быть отрицательной.");
+                if (input.Marketplace is Marketplace headerMp && !Enum.IsDefined(typeof(Marketplace), headerMp))
+                    throw new DomainException("Некорректная площадка.");
+                if (input.ExternalOrderId is { Length: > 100 })
+                    throw new DomainException("Внешний номер заказа не должен превышать 100 символов.");
+                if (!string.IsNullOrWhiteSpace(input.ExternalOrderId) && input.Marketplace is null)
+                    throw new DomainException("Выберите площадку для внешнего номера заказа.");
+            }
+
+            if (type == DocumentType.Receipt)
+            {
+                if (!Enum.IsDefined(typeof(ReceiptKind), input.Kind))
+                    throw new DomainException("Некорректный тип прихода.");
+                if (input.Kind == ReceiptKind.InTransit)
+                {
+                    if (input.ExpectedDeliveryDate is not DateOnly expected)
+                        throw new DomainException("Укажите дату поставки для прихода в пути.");
+                    if (expected < input.DocDate)
+                        throw new DomainException("Дата поставки не может быть раньше даты документа.");
+                }
             }
 
             var products = (await uow.Products.GetAllAsync(ct)).ToDictionary(x => x.Id);
@@ -74,6 +111,20 @@ public sealed class DocumentService
             // Идемпотентность импорта продаж: пара (площадка, внешний заказ) уникальна.
             if (type == DocumentType.Sale)
             {
+                var headerOrder = string.IsNullOrWhiteSpace(input.ExternalOrderId) ? null : input.ExternalOrderId.Trim();
+                if (headerOrder is not null && input.Marketplace is Marketplace headerMp)
+                {
+                    var otherSales = await uow.Sales.GetAllAsync(ct);
+                    if (otherSales.Any(x =>
+                            x.Id != id &&
+                            x.Marketplace == headerMp &&
+                            string.Equals(x.ExternalOrderId, headerOrder, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        throw new DomainException(
+                            $"Заказ {headerMp.ToTitle()} №{headerOrder} уже зарегистрирован в системе (идемпотентность импорта).");
+                    }
+                }
+
                 var keys = new HashSet<(Marketplace, string)>();
                 foreach (var line in lines)
                 {
@@ -110,6 +161,7 @@ public sealed class DocumentService
                         EnsureDraft(doc);
                         await ClearLinesAsync(uow, doc.Lines, ct);
                         ApplyHeader(doc, input, comment);
+                        ApplyReceiptFields(doc, input);
                     }
                     else
                     {
@@ -124,6 +176,7 @@ public sealed class DocumentService
                             Status = DocumentStatus.Draft
                         };
                         ApplyHeader(doc, input, comment);
+                        ApplyReceiptFields(doc, input);
                         uow.Receipts.Add(doc);
                     }
 
@@ -154,6 +207,7 @@ public sealed class DocumentService
                         EnsureDraft(doc);
                         await ClearLinesAsync(uow, doc.Lines, ct);
                         ApplyHeader(doc, input, comment);
+                        ApplySaleFields(doc, input);
                     }
                     else
                     {
@@ -168,6 +222,7 @@ public sealed class DocumentService
                             Status = DocumentStatus.Draft
                         };
                         ApplyHeader(doc, input, comment);
+                        ApplySaleFields(doc, input);
                         uow.Sales.Add(doc);
                     }
 
@@ -324,6 +379,53 @@ public sealed class DocumentService
                     savedDocument = doc;
                     break;
                 }
+                case DocumentType.Transfer:
+                {
+                    Transfer doc;
+                    var warehouseToId = input.WarehouseToId!.Value;
+                    if (id is int docId)
+                    {
+                        doc = await uow.Transfers.GetByIdAsync(docId, ct)
+                              ?? throw new DomainException("Перемещение не найдено.");
+                        EnsureDraft(doc);
+                        await ClearLinesAsync(uow, doc.Lines, ct);
+                        ApplyHeader(doc, input, comment);
+                        doc.WarehouseToId = warehouseToId;
+                    }
+                    else
+                    {
+                        doc = new Transfer
+                        {
+                            Number = ResolveNumber(
+                                await uow.Transfers.GetNumbersAsync(ct),
+                                await uow.Transfers.IsNumberTakenAsync(input.Number ?? string.Empty, null, ct),
+                                input.Number,
+                                DocumentType.Transfer),
+                            CreatedAt = now,
+                            Status = DocumentStatus.Draft
+                        };
+                        ApplyHeader(doc, input, comment);
+                        doc.WarehouseToId = warehouseToId;
+                        uow.Transfers.Add(doc);
+                    }
+
+                    foreach (var l in lines)
+                    {
+                        doc.Lines.Add(new TransferLine
+                        {
+                            ProductId = l.Product.Id,
+                            Quantity = l.Quantity,
+                            UnitId = l.Unit.Id,
+                            Price = l.Price,
+                            Amount = l.Amount,
+                            ConversionFactor = l.ConversionFactor,
+                            LotId = l.LotId
+                        });
+                    }
+
+                    savedDocument = doc;
+                    break;
+                }
                 default:
                     throw new DomainException("Неизвестный тип документа.");
             }
@@ -359,6 +461,8 @@ public sealed class DocumentService
                         DocDate = doc.DocDate,
                         WarehouseId = doc.WarehouseId,
                         Comment = doc.Comment,
+                        Kind = doc.Kind,
+                        ExpectedDeliveryDate = doc.ExpectedDeliveryDate,
                         Lines = doc.Lines.OrderBy(l => l.Id).Select(l => new DocumentLineInput
                         {
                             ProductId = l.ProductId,
@@ -381,6 +485,10 @@ public sealed class DocumentService
                         DocDate = doc.DocDate,
                         WarehouseId = doc.WarehouseId,
                         Comment = doc.Comment,
+                        Marketplace = doc.Marketplace,
+                        ExternalOrderId = doc.ExternalOrderId,
+                        CommissionAmount = doc.CommissionAmount,
+                        LogisticsAmount = doc.LogisticsAmount,
                         Lines = doc.Lines.OrderBy(l => l.Id).Select(l => new DocumentLineInput
                         {
                             ProductId = l.ProductId,
@@ -462,6 +570,29 @@ public sealed class DocumentService
                     };
                     break;
                 }
+                case DocumentType.Transfer:
+                {
+                    var doc = await uow.Transfers.GetByIdAsync(id, ct)
+                              ?? throw new DomainException("Перемещение не найдено.");
+                    EnsureDraft(doc);
+                    input = new DocumentInput
+                    {
+                        Number = doc.Number,
+                        DocDate = doc.DocDate,
+                        WarehouseId = doc.WarehouseFromId,
+                        WarehouseToId = doc.WarehouseToId,
+                        Comment = doc.Comment,
+                        Lines = doc.Lines.OrderBy(l => l.Id).Select(l => new DocumentLineInput
+                        {
+                            ProductId = l.ProductId,
+                            Quantity = l.Quantity,
+                            Price = 0m,
+                            ConversionFactor = l.ConversionFactor,
+                            LotId = null
+                        }).ToList()
+                    };
+                    break;
+                }
                 default:
                     throw new DomainException("Неизвестный тип документа.");
             }
@@ -517,6 +648,13 @@ public sealed class DocumentService
                     var doc = await uow.WriteOffs.GetByIdAsync(id, ct) ?? throw new DomainException("Списание не найдено.");
                     EnsureDraft(doc);
                     uow.WriteOffs.Remove(doc);
+                    break;
+                }
+                case DocumentType.Transfer:
+                {
+                    var doc = await uow.Transfers.GetByIdAsync(id, ct) ?? throw new DomainException("Перемещение не найдено.");
+                    EnsureDraft(doc);
+                    uow.Transfers.Remove(doc);
                     break;
                 }
                 default:
@@ -629,6 +767,24 @@ public sealed class DocumentService
         doc.DocDate = input.DocDate;
         doc.WarehouseId = input.WarehouseId;
         doc.Comment = comment;
+    }
+
+    private static void ApplySaleFields(Sale doc, DocumentInput input)
+    {
+        doc.Marketplace = input.Marketplace;
+        doc.ExternalOrderId = string.IsNullOrWhiteSpace(input.ExternalOrderId)
+            ? null
+            : input.ExternalOrderId.Trim();
+        doc.CommissionAmount = input.CommissionAmount;
+        doc.LogisticsAmount = input.LogisticsAmount;
+    }
+
+    private static void ApplyReceiptFields(Receipt doc, DocumentInput input)
+    {
+        doc.Kind = input.Kind;
+        doc.ExpectedDeliveryDate = input.Kind == ReceiptKind.InTransit
+            ? input.ExpectedDeliveryDate
+            : null;
     }
 
     private static void EnsureDraft(IDocument doc)

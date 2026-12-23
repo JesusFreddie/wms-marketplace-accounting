@@ -1,9 +1,12 @@
 @inherits LayoutComponentBase
+@implements IDisposable
+@inject DocumentQueryService DocumentQueries
+@inject NavigationManager Nav
 
 <div class="app-shell">
     <aside class="sidebar">
         <a class="brand" href="/">
-            <span class="brand-mark">W</span>
+            <span class="brand-mark"><Icon Name="boxmark" /></span>
             <span class="brand-text">
                 <strong>WMS</strong>
                 <small>управленческий учёт</small>
@@ -12,41 +15,206 @@
 
         <nav class="nav" aria-label="Основная навигация">
             <div class="nav-section">Обзор</div>
-            <NavLink class="nav-link" href="/" Match="NavLinkMatch.All">Дашборд</NavLink>
-            <NavLink class="nav-link" href="/stock">Остатки</NavLink>
-            <NavLink class="nav-link" href="/lots">Партии</NavLink>
-            <NavLink class="nav-link" href="/movements">Движения</NavLink>
+            <NavLink class="nav-link" href="/" Match="NavLinkMatch.All"><Icon Name="grid" />Дашборд</NavLink>
+            <NavLink class="nav-link" href="/stock"><Icon Name="box" />Остатки</NavLink>
+            <NavLink class="nav-link" href="/transit"><Icon Name="truck" />В пути</NavLink>
+            <NavLink class="nav-link" href="/lots"><Icon Name="layers" />Партии</NavLink>
+            <NavLink class="nav-link" href="/movements"><Icon Name="move" />Движения</NavLink>
+            <NavLink class="nav-link" href="/expenses"><Icon Name="wallet" />Затраты</NavLink>
+            <NavLink class="nav-link" href="/profitability"><Icon Name="profit" />Прибыльность по товарам</NavLink>
 
             <div class="nav-section">Документы</div>
-            <NavLink class="nav-link" href="/documents/Sale">Реализации</NavLink>
-            <NavLink class="nav-link" href="/documents/Receipt">Приходы</NavLink>
-            <NavLink class="nav-link" href="/documents/WriteOff">Списания</NavLink>
-            <NavLink class="nav-link" href="/documents/Capitalization">Оприходования</NavLink>
-            <NavLink class="nav-link" href="/documents/Issue">Расходы</NavLink>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/documents/Sale"><Icon Name="sale" />Реализации</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить реализацию" @onclick='() => OpenDrawer("sale")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/documents/Receipt"><Icon Name="receipt" />Приходы</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить приход" @onclick='() => OpenDrawer("receipt")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/documents/WriteOff"><Icon Name="writeoff" />Списания</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить списание" @onclick='() => OpenDrawer("writeoff")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/documents/Capitalization"><Icon Name="cap" />Оприходования</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить оприходование" @onclick='() => OpenDrawer("capitalization")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/documents/Issue"><Icon Name="issue" />Расходы</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить расход" @onclick='() => OpenDrawer("issue")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/documents/Transfer"><Icon Name="move" />Перемещения</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить перемещение" @onclick='() => OpenDrawer("transfer")'>+</button>
+            </div>
 
             <div class="nav-section">Справочники</div>
-            <NavLink class="nav-link" href="/catalog/products">Товары</NavLink>
-            <NavLink class="nav-link" href="/catalog/warehouses">Склады</NavLink>
-            <NavLink class="nav-link" href="/catalog/units">Единицы измерения</NavLink>
-            <NavLink class="nav-link" href="/catalog/marketplace-skus">SKU маркетплейсов</NavLink>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/catalog/products"><Icon Name="tag" />Товары</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить товар" @onclick='() => OpenDrawer("product")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/catalog/warehouses"><Icon Name="warehouse" />Склады</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить склад" @onclick='() => OpenDrawer("warehouse")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/catalog/units"><Icon Name="scale" />Единицы измерения</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить единицу измерения" @onclick='() => OpenDrawer("unit")'>+</button>
+            </div>
+            <div class="nav-row">
+                <NavLink class="nav-link" href="/catalog/marketplace-skus"><Icon Name="link" />SKU маркетплейсов</NavLink>
+                <button class="nav-add" type="button" aria-label="Добавить SKU" @onclick='() => OpenDrawer("sku")'>+</button>
+            </div>
         </nav>
 
         <div class="sidebar-foot">
             <span class="status-dot"></span>
-            Локальная БД · SQLite
+            <Icon Name="db" />
+            SQLite · локально
         </div>
     </aside>
 
     <div class="main-area">
         <header class="topbar">
             <div class="topbar-title">Складская торговля на маркетплейсах</div>
-            <div class="topbar-actions">
-                <a class="btn btn-sm btn-ghost" href="/documents/Receipt/new">＋ Приход</a>
-                <a class="btn btn-sm btn-primary" href="/documents/Sale/new">＋ Продажа</a>
+            <div class="topbar-right">
+                <div class="search topbar-search-wrap">
+                    <Icon Name="search" />
+                    <input type="search"
+                           placeholder="Поиск по документам…"
+                           aria-label="Поиск по документам"
+                           value="@_searchText"
+                           @oninput="OnSearchInput"
+                           @onkeydown="OnSearchKeyDown"
+                           @onfocus="() => _searchOpen = _searchText.Trim().Length > 0" />
+                    @if (_searchOpen && _searchText.Trim().Length > 0)
+                    {
+                        <div class="doc-search-results">
+                            @if (_searchResults.Count == 0)
+                            {
+                                <div class="doc-search-empty">Документы не найдены</div>
+                            }
+                            else
+                            {
+                                @foreach (var doc in _searchResults)
+                                {
+                                    <button type="button" class="doc-search-item"
+                                            @onclick="() => OpenDocument(doc)"
+                                            @onmousedown:preventDefault="true">
+                                        <span>
+                                            <strong>@doc.Number</strong>
+                                            <span class="cell-sub"> · @doc.DocType.ToTitle()</span>
+                                        </span>
+                                        <span class="muted nowrap">@Fmt.Date(doc.DocDate)</span>
+                                    </button>
+                                }
+                            }
+                        </div>
+                    }
+                </div>
+                <span class="divider"></span>
+                <button class="btn btn-sm btn-ghost" type="button" @onclick='() => OpenDrawer("receipt")'><Icon Name="receipt" />Приход</button>
+                <button class="btn btn-sm btn-primary" type="button" @onclick='() => OpenDrawer("sale")'><Icon Name="plus" />Продажа</button>
             </div>
         </header>
+
         <main class="content">
             @Body
         </main>
     </div>
 </div>
+
+<CreatePanel IsOpen="@_drawerOpen" Kind="@_drawerKind" OnClose="CloseDrawer" />
+<ProductPicker />
+
+@code {
+    private bool _drawerOpen;
+    private string? _drawerKind;
+
+    private string _searchText = string.Empty;
+    private List<DocumentSummary> _searchResults = new();
+    private bool _searchOpen;
+    private CancellationTokenSource? _searchCts;
+    private int _searchSerial;
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        _searchText = e.Value?.ToString() ?? string.Empty;
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _searchCts = cts;
+        _searchOpen = _searchText.Trim().Length > 0;
+        if (!_searchOpen)
+        {
+            _searchResults = new List<DocumentSummary>();
+            return;
+        }
+
+        var serial = ++_searchSerial;
+        try
+        {
+            await Task.Delay(220, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (serial != _searchSerial)
+            return;
+
+        try
+        {
+            var results = await DocumentQueries.SearchAsync(_searchText, 8);
+            if (serial == _searchSerial)
+            {
+                _searchResults = results;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+        catch
+        {
+            if (serial == _searchSerial)
+                _searchResults = new List<DocumentSummary>();
+        }
+    }
+
+    private void OnSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && _searchResults.Count > 0)
+        {
+            OpenDocument(_searchResults[0]);
+        }
+        else if (e.Key == "Escape")
+        {
+            _searchOpen = false;
+        }
+    }
+
+    private void OpenDocument(DocumentSummary doc)
+    {
+        _searchOpen = false;
+        _searchResults = new List<DocumentSummary>();
+        Nav.NavigateTo($"/documents/{doc.DocType}/{doc.Id}");
+    }
+
+    public void Dispose()
+    {
+        _searchCts?.Cancel();
+        _searchCts?.Dispose();
+    }
+
+    private void OpenDrawer(string kind)
+    {
+        _drawerKind = kind;
+        _drawerOpen = true;
+    }
+
+    private Task CloseDrawer()
+    {
+        _drawerOpen = false;
+        return Task.CompletedTask;
+    }
+}

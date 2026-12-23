@@ -46,7 +46,17 @@ public class Receipt : IDocument
     public DateTimeOffset? PostedAt { get; set; }
     public DateTimeOffset? ReversedAt { get; set; }
 
+    /// <summary>Обычный приход создаёт партии и движения; приход «в пути» — строки TransitItem.</summary>
+    public ReceiptKind Kind { get; set; } = ReceiptKind.Regular;
+
+    /// <summary>Ожидаемая дата поставки, обязательна только для прихода «в пути».</summary>
+    public DateOnly? ExpectedDeliveryDate { get; set; }
+
+    /// <summary>Фактическая дата поступления (проставляется при оприходовании товара в пути).</summary>
+    public DateOnly? ArrivedAt { get; set; }
+
     public List<ReceiptLine> Lines { get; set; } = new();
+    public List<TransitItem> TransitItems { get; set; } = new();
 
     public DocumentType DocType => DocumentType.Receipt;
     public decimal TotalAmount => Lines.Sum(l => l.Amount);
@@ -76,6 +86,18 @@ public class Sale : IDocument
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? PostedAt { get; set; }
     public DateTimeOffset? ReversedAt { get; set; }
+
+    /// <summary>Площадка документа (используется для удержаний и разреза по маркетплейсам).</summary>
+    public Marketplace? Marketplace { get; set; }
+
+    /// <summary>Внешний номер заказа площадки на уровне документа.</summary>
+    public string? ExternalOrderId { get; set; }
+
+    /// <summary>Удержание площадки: комиссия, ₽. Распределяется на строки по выручке.</summary>
+    public decimal? CommissionAmount { get; set; }
+
+    /// <summary>Удержание площадки: логистика, ₽. Распределяется на строки по выручке.</summary>
+    public decimal? LogisticsAmount { get; set; }
 
     public List<SaleLine> Lines { get; set; } = new();
 
@@ -195,4 +217,74 @@ public class WriteOffLine : IDocumentLine
     public decimal Amount { get; set; }
     public decimal ConversionFactor { get; set; } = 1m;
     public int? LotId { get; set; }
+}
+
+/// <summary>Перемещение товара между складами: списание с WarehouseFromId и оприходование на WarehouseToId.</summary>
+public class Transfer : IDocument
+{
+    public int Id { get; set; }
+    public string Number { get; set; } = string.Empty;
+    public DateOnly DocDate { get; set; }
+    public int WarehouseFromId { get; set; }
+    public int WarehouseToId { get; set; }
+    public int WarehouseId
+    {
+        get => WarehouseFromId;
+        set => WarehouseFromId = value;
+    }
+    public DocumentStatus Status { get; set; } = DocumentStatus.Draft;
+    public string? Comment { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? PostedAt { get; set; }
+    public DateTimeOffset? ReversedAt { get; set; }
+
+    public List<TransferLine> Lines { get; set; } = new();
+
+    public DocumentType DocType => DocumentType.Transfer;
+    public decimal TotalAmount => Lines.Sum(l => l.Amount);
+}
+
+public class TransferLine : IDocumentLine
+{
+    public int Id { get; set; }
+    public int TransferId { get; set; }
+    public int ProductId { get; set; }
+    public decimal Quantity { get; set; }
+    public int UnitId { get; set; }
+    public decimal Price { get; set; }
+    public decimal Amount { get; set; }
+    public decimal ConversionFactor { get; set; } = 1m;
+    public int? LotId { get; set; }
+}
+
+/// <summary>
+/// Регистр товаров в пути: количество, ожидаемое к поставке по строке прихода «в пути».
+/// Не участвует в StockMovement, ценообразовании и дашборде до фактического оприходования.
+/// </summary>
+public class TransitItem
+{
+    public int Id { get; set; }
+    public int ReceiptId { get; set; }
+    public int ReceiptLineId { get; set; }
+    public int ProductId { get; set; }
+
+    /// <summary>Склад назначения из шапки документа.</summary>
+    public int WarehouseId { get; set; }
+
+    public DateOnly DocDate { get; set; }
+    public DateOnly ExpectedDeliveryDate { get; set; }
+
+    /// <summary>Количество в единицах хранения (уже с учётом ConversionFactor).</summary>
+    public decimal Quantity { get; set; }
+
+    public int UnitId { get; set; }
+    public decimal Price { get; set; }
+    public decimal Amount { get; set; }
+
+    public TransitStatus Status { get; set; } = TransitStatus.InTransit;
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ArrivedAt { get; set; }
+
+    public bool IsOverdue(DateOnly today) =>
+        Status == TransitStatus.InTransit && ExpectedDeliveryDate < today;
 }

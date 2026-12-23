@@ -8,19 +8,21 @@ public static class Fmt
     private static readonly CultureInfo Ru = CultureInfo.GetCultureInfo("ru-RU");
     private static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
-    public static string Money(decimal value) => value.ToString("N2", Ru) + " ₽";
+    public static string Money(decimal value) => value.ToString("N2", Ru).Replace('-', '−') + " ₽";
 
     public static string MoneyShort(decimal value) => Compact(value) + " ₽";
 
     public static string MoneySigned(decimal value) => (value > 0 ? "+" : string.Empty) + Money(value);
 
-    public static string Qty(decimal value) => value.ToString("0.###", Ru);
+    public static string Qty(decimal value) => value.ToString("0.###", Ru).Replace('-', '−');
 
     public static string QtySigned(decimal value) => (value > 0 ? "+" : string.Empty) + Qty(value);
 
     public static string Num(decimal value, string format = "0.##") => value.ToString(format, Ru);
 
     public static string Percent(decimal value) => value.ToString("0.#", Ru) + " %";
+
+    public static string PercentOrDash(decimal? value) => value is decimal v ? Percent(v) : "—";
 
     public static string Date(DateOnly value) => value.ToString("dd.MM.yyyy", Ru);
 

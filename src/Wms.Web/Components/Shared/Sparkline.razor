@@ -1,0 +1,46 @@
+@* Мини-график для KPI-карточки. Заливка + линия текущим цветом. *@
+@if (Values is { Count: > 1 })
+{
+    <svg class="spark" viewBox="0 0 120 38" preserveAspectRatio="none" aria-hidden="true">
+        <defs>
+            <linearGradient id="@_gradId" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="currentColor" stop-opacity=".22" />
+                <stop offset="1" stop-color="currentColor" stop-opacity="0" />
+            </linearGradient>
+        </defs>
+        <path d="@_area" fill="url(#@_gradId)" />
+        <polyline fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" points="@_points" />
+    </svg>
+}
+
+@code {
+    [Parameter] public List<decimal> Values { get; set; } = new();
+
+    private string _gradId = "sp0";
+    private string _points = string.Empty;
+    private string _area = string.Empty;
+
+    protected override void OnParametersSet()
+    {
+        _gradId = "sp" + Guid.NewGuid().ToString("N");
+        if (Values is not { Count: > 1 })
+            return;
+
+        const decimal w = 120m, h = 38m, pad = 2m;
+        var min = Values.Min();
+        var max = Values.Max();
+        var span = (max - min) == 0m ? 1m : (max - min);
+
+        var pts = new List<string>(Values.Count);
+        for (var i = 0; i < Values.Count; i++)
+        {
+            var x = pad + (w - pad * 2m) * i / (Values.Count - 1);
+            var y = h - pad - (Values[i] - min) / span * (h - pad * 2m);
+            pts.Add($"{Fmt.Svg(x)},{Fmt.Svg(y)}");
+        }
+
+        _points = string.Join(" ", pts);
+        var baseline = Fmt.Svg(h - pad);
+        _area = $"M{pts[0]} L{string.Join(" L", pts)} L{pts[^1].Split(',')[0]},{baseline} L{pts[0].Split(',')[0]},{baseline} Z";
+    }
+}

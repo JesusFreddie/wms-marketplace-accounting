@@ -1,11 +1,40 @@
-<a class="stat-card @(Hero ? "stat-card-hero" : string.Empty) @(ToneClass)" href="@Href">
-    <div class="stat-label">@Title</div>
-    <div class="stat-value">@Value</div>
-    @if (!string.IsNullOrEmpty(Sub))
+@* KPI-карточка дашборда: значение, изменение к прошлому периоду, спарклайн и цветовой акцент. *@
+<a class="kpi @(Hero ? "span-2 hero" : string.Empty)" href="@Href">
+    <span class="kpi-accent @Accent"></span>
+    <span class="kpi-top">
+        <span class="kpi-label">@Title</span>
+        @if (!string.IsNullOrEmpty(Tooltip))
+        {
+            <span class="kpi-info" title="@Tooltip"><Icon Name="info" /></span>
+        }
+    </span>
+    <span class="kpi-value num @(Negative ? "neg" : string.Empty)">@Value</span>
+
+    @if (SparkValues is { Count: > 1 })
     {
-        <div class="stat-sub">@Sub</div>
+        <Sparkline Values="SparkValues" />
     }
-    <div class="stat-link">Детализация <span aria-hidden="true">→</span></div>
+
+    <span class="kpi-foot">
+        @if (!string.IsNullOrEmpty(Delta))
+        {
+            <span class="delta @DeltaTone">
+                @if (DeltaTone == "up")
+                {
+                    <Icon Name="up" />
+                }
+                else if (DeltaTone == "down")
+                {
+                    <Icon Name="down" />
+                }
+                @Delta
+            </span>
+        }
+        @if (!string.IsNullOrEmpty(Sub))
+        {
+            <span class="delta-context">@Sub</span>
+        }
+    </span>
 </a>
 
 @code {
@@ -14,5 +43,10 @@
     [Parameter] public string? Sub { get; set; }
     [Parameter, EditorRequired] public string Href { get; set; } = string.Empty;
     [Parameter] public bool Hero { get; set; }
-    [Parameter] public string? ToneClass { get; set; }
+    [Parameter] public string Accent { get; set; } = "blue";
+    [Parameter] public string? Tooltip { get; set; }
+    [Parameter] public string? Delta { get; set; }
+    [Parameter] public string DeltaTone { get; set; } = "up";
+    [Parameter] public List<decimal>? SparkValues { get; set; }
+    [Parameter] public bool Negative { get; set; }
 }

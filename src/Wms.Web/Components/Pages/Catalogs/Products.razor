@@ -1,12 +1,13 @@
 @page "/catalog/products"
 @inject CatalogService Catalog
+@inject IProductSearchService ProductSearch
 
 <PageTitle>Товары · WMS</PageTitle>
 
 <div class="page-head">
     <div>
         <h1>Товары</h1>
-        <p class="muted">Номенклатура: внутренний артикул (SKU), единица измерения, ставка НДС и признак активности.</p>
+        <p class="muted">Номенклатура: внутренний артикул (SKU), единица измерения, ставка НДС и признак активности. Поиск, фильтры и пагинация — через общий сервис поиска товаров.</p>
     </div>
     <div class="page-actions">
         <button type="button" class="btn btn-primary" @onclick="StartCreate">＋ Добавить товар</button>
@@ -29,7 +30,7 @@
         <div class="card-head">
             <div>
                 <h2>@(e.Id is null ? "Новый товар" : $"Редактирование товара #{e.Id}")</h2>
-                <p class="muted">Артикул уникален. Единица измерения определяет, допускается ли дробное количество.</p>
+                <p class="muted">Артикул и штрихкод уникальны. Пустой штрихкод допустим; заполненный не должен повторяться у другого товара.</p>
             </div>
         </div>
         <div class="form-grid">
@@ -40,6 +41,10 @@
             <div class="form-field form-field-wide">
                 <label class="form-label">Наименование</label>
                 <input class="input" @bind="e.Name" placeholder="Название товара" />
+            </div>
+            <div class="form-field">
+                <label class="form-label">Штрихкод</label>
+                <input class="input" @bind="e.Barcode" placeholder="Необязательно" />
             </div>
             <div class="form-field">
                 <label class="form-label">Единица измерения</label>
@@ -68,65 +73,240 @@
     </section>
 }
 
-<section class="card">
-    <div class="table-wrap">
-        <table class="table">
-            <thead>
-                <tr>
-                    <th>SKU</th>
-                    <th>Наименование</th>
-                    <th>Единица</th>
-                    <th class="num">НДС</th>
-                    <th>Статус</th>
-                    <th></th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var p in _products)
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Поиск</label>
+            <input class="input" type="search"
+                   placeholder="SKU, наименование, штрихкод или артикул площадки"
+                   value="@_search"
+                   @oninput="OnSearchInput" />
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Единица</label>
+            <select class="input" value="@(_unitId?.ToString() ?? string.Empty)" @onchange="OnUnitChanged">
+                <option value="">Все единицы</option>
+                @foreach (var u in _units)
                 {
-                    <tr class="@(p.IsActive ? string.Empty : "row-muted")">
-                        <td class="nowrap"><strong>@p.Sku</strong></td>
-                        <td>@p.Name</td>
-                        <td>@(p.Unit?.Name ?? "—") <span class="cell-sub">@(p.Unit?.ShortName)</span></td>
-                        <td class="num">@Fmt.Percent(p.VatRate)</td>
-                        <td>
-                            @if (p.IsActive)
-                            {
-                                <span class="badge badge-posted">Активен</span>
-                            }
-                            else
-                            {
-                                <span class="badge badge-draft">Неактивен</span>
-                            }
-                        </td>
-                        <td class="nowrap"><button type="button" class="btn btn-sm btn-ghost" @onclick="() => StartEdit(p)">Изменить</button></td>
-                    </tr>
+                    <option value="@u.Id">@u.Name (@u.ShortName)</option>
                 }
-            </tbody>
-        </table>
+            </select>
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Склад</label>
+            <select class="input" value="@(_warehouseId?.ToString() ?? string.Empty)" @onchange="OnWarehouseChanged">
+                <option value="">Все склады</option>
+                @foreach (var w in _warehouses)
+                {
+                    <option value="@w.Id">@w.Name</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group filter-check">
+            <label class="checkbox-line">
+                <input type="checkbox" checked="@_onlyInStock" @onchange="OnOnlyInStockChanged" />
+                <span>Только в наличии</span>
+            </label>
+            <label class="checkbox-line">
+                <input type="checkbox" checked="@_includeInactive" @onchange="OnIncludeInactiveChanged" />
+                <span>Показать архивные</span>
+            </label>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-ghost" @onclick="ResetFiltersAsync">Сбросить</button>
+        </div>
     </div>
-    @if (_products.Count == 0)
+</section>
+
+<section class="card">
+    <div class="card-head">
+        <div>
+            <h2>Список товаров</h2>
+            <p class="muted">Найдено: @_totalCount · показано: @_items.Count</p>
+        </div>
+    </div>
+    @if (_loading && _items.Count == 0)
     {
-        <div class="empty-state">Товаров пока нет. Добавьте первый товар.</div>
+        <div class="empty-state">Загрузка товаров…</div>
+    }
+    else if (_items.Count == 0)
+    {
+        <div class="empty-state">Товаров не найдено. Измените поиск или фильтры.</div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>SKU</th>
+                        <th>Наименование</th>
+                        <th>Штрихкод</th>
+                        <th>Единица</th>
+                        <th class="num">Остаток</th>
+                        <th class="num">НДС</th>
+                        <th>Статус</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in _items)
+                    {
+                        <tr class="@(p.IsActive ? string.Empty : "row-muted")">
+                            <td class="nowrap"><strong>@p.Sku</strong></td>
+                            <td>
+                                @p.Name
+                                @if (p.MarketplaceSkus.Count > 0)
+                                {
+                                    <div class="cell-sub">@string.Join(" · ", p.MarketplaceSkus)</div>
+                                }
+                            </td>
+                            <td class="nowrap">@(string.IsNullOrEmpty(p.Barcode) ? "—" : p.Barcode)</td>
+                            <td>@p.UnitShortName</td>
+                            <td class="num">@(p.StockAtWarehouse is decimal stock ? Fmt.Qty(stock) : "—")</td>
+                            <td class="num">@Fmt.Percent(p.VatRate)</td>
+                            <td>
+                                @if (p.IsActive)
+                                {
+                                    <span class="badge badge-posted">Активен</span>
+                                }
+                                else
+                                {
+                                    <span class="badge badge-draft">Неактивен</span>
+                                }
+                            </td>
+                            <td class="nowrap"><button type="button" class="btn btn-sm btn-ghost" @onclick="() => StartEdit(p)">Изменить</button></td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        <div class="table-summary">
+            <span>Страница: <strong>@CurrentPage</strong> из @TotalPages</span>
+            <span>Найдено товаров: <strong>@_totalCount</strong></span>
+            <div class="badge-row" style="margin:0;justify-content:flex-end">
+                <button type="button" class="btn btn-sm btn-ghost" disabled="@(!_hasPrevious)" @onclick="() => GoPageAsync(-1)">← Назад</button>
+                <button type="button" class="btn btn-sm btn-ghost" disabled="@(!_hasMore)" @onclick="() => GoPageAsync(1)">Вперёд →</button>
+            </div>
+        </div>
     }
 </section>
 
 @code {
-    private List<Product> _products = new();
+    private const int PageSize = 50;
+
+    private List<ProductSearchItem> _items = new();
     private List<Unit> _units = new();
+    private List<Warehouse> _warehouses = new();
     private ProductInput? _editing;
     private string? _error;
     private string? _message;
 
+    private string _search = string.Empty;
+    private int? _unitId;
+    private int? _warehouseId;
+    private bool _onlyInStock;
+    private bool _includeInactive;
+    private int _skip;
+    private int _totalCount;
+    private bool _hasMore;
+    private bool _loading;
+
+    private int CurrentPage => _skip / PageSize + 1;
+    private int TotalPages => Math.Max(1, (int)Math.Ceiling(_totalCount / (double)PageSize));
+    private bool _hasPrevious => _skip > 0;
+
     protected override async Task OnInitializedAsync()
     {
+        _units = (await Catalog.GetUnitsAsync()).OrderBy(u => u.Name).ToList();
+        _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
         await LoadAsync();
     }
 
     private async Task LoadAsync()
     {
-        _products = await Catalog.GetProductsAsync();
-        _units = await Catalog.GetUnitsAsync();
+        _loading = true;
+        _error = null;
+        try
+        {
+            var result = await ProductSearch.SearchAsync(new ProductSearchQuery
+            {
+                Text = _search,
+                UnitId = _unitId,
+                WarehouseId = _warehouseId,
+                OnlyInStock = _onlyInStock,
+                IncludeInactive = _includeInactive,
+                Sort = ProductSearchSort.Sku,
+                Skip = _skip,
+                Take = PageSize
+            });
+            _items = result.Items;
+            _totalCount = result.TotalCount;
+            _hasMore = result.HasMore;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _items = new List<ProductSearchItem>();
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        _search = e.Value?.ToString() ?? string.Empty;
+        _skip = 0;
+        await LoadAsync();
+    }
+
+    private async Task OnUnitChanged(ChangeEventArgs e)
+    {
+        _unitId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        _skip = 0;
+        await LoadAsync();
+    }
+
+    private async Task OnWarehouseChanged(ChangeEventArgs e)
+    {
+        _warehouseId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        _skip = 0;
+        await LoadAsync();
+    }
+
+    private async Task OnOnlyInStockChanged(ChangeEventArgs e)
+    {
+        _onlyInStock = e.Value is bool value && value;
+        _skip = 0;
+        await LoadAsync();
+    }
+
+    private async Task OnIncludeInactiveChanged(ChangeEventArgs e)
+    {
+        _includeInactive = e.Value is bool value && value;
+        _skip = 0;
+        await LoadAsync();
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        _search = string.Empty;
+        _unitId = null;
+        _warehouseId = null;
+        _onlyInStock = false;
+        _includeInactive = false;
+        _skip = 0;
+        await LoadAsync();
+    }
+
+    private async Task GoPageAsync(int delta)
+    {
+        var next = _skip + delta * PageSize;
+        if (next < 0) return;
+        _skip = next;
+        await LoadAsync();
     }
 
     private void StartCreate()
@@ -141,15 +321,16 @@
         };
     }
 
-    private void StartEdit(Product product)
+    private void StartEdit(ProductSearchItem product)
     {
         _message = null;
         _error = null;
         _editing = new ProductInput
         {
-            Id = product.Id,
+            Id = product.ProductId,
             Sku = product.Sku,
             Name = product.Name,
+            Barcode = product.Barcode,
             UnitId = product.UnitId,
             VatRate = product.VatRate,
             IsActive = product.IsActive

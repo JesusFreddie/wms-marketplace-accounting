@@ -25,6 +25,7 @@ public static class PostingPlanner
             DocumentType.Issue => PlanConsumption(doc, products, units, warehouseLots, now, DocumentType.Issue),
             DocumentType.WriteOff => PlanWriteOff(doc, products, units, warehouseLots, now),
             DocumentType.Capitalization => PlanCapitalization(doc, products, units, warehouseLots, now),
+            DocumentType.Transfer => PlanTransfer(doc, products, units, warehouseLots, now),
             _ => throw new DomainException("Неизвестный тип документа.")
         };
     }
@@ -37,6 +38,9 @@ public static class PostingPlanner
     {
         if (doc.Lines.Count == 0)
             throw new DomainException("В документе нет строк для проведения.");
+
+        if (doc.ReceiptKind == ReceiptKind.InTransit)
+            return PlanReceiptInTransit(doc, products, units);
 
         var newLots = new List<NewLotPlan>();
         var movements = new List<MovementPlan>();
@@ -66,6 +70,41 @@ public static class PostingPlanner
         }
 
         return new PostingPlan(newLots, movements, lines);
+    }
+
+
+    private static PostingPlan PlanReceiptInTransit(
+        DocumentSnapshot doc,
+        IReadOnlyDictionary<int, Product> products,
+        IReadOnlyDictionary<int, Unit> units)
+    {
+        if (doc.ExpectedDeliveryDate is not DateOnly expected)
+            throw new DomainException("Укажите дату поставки для прихода в пути.");
+        if (expected < doc.DocDate)
+            throw new DomainException("Дата поставки не может быть раньше даты документа.");
+
+        var items = new List<NewTransitItemPlan>(doc.Lines.Count);
+        for (var i = 0; i < doc.Lines.Count; i++)
+        {
+            var line = doc.Lines[i];
+            if (line.Id <= 0)
+                throw new DomainException($"Строка {i + 1}: сначала сохраните черновик документа.");
+
+            _ = ResolveProductAndUnit(line, i + 1, products, units);
+            ValidateLine(line, i + 1, units[products[line.ProductId].UnitId], priceAllowed: true);
+            var storageQty = DocumentRules.ToStorageQuantity(line.Quantity, line.ConversionFactor);
+            var amount = storageQty * line.Price;
+
+            items.Add(new NewTransitItemPlan(
+                line.Id, line.ProductId, doc.WarehouseId, doc.DocDate, expected,
+                storageQty, line.UnitId, line.Price, amount));
+        }
+
+        return new PostingPlan(
+            Array.Empty<NewLotPlan>(),
+            Array.Empty<MovementPlan>(),
+            Array.Empty<LinePostPlan>(),
+            items);
     }
 
     private static PostingPlan PlanWriteOff(
@@ -127,6 +166,73 @@ public static class PostingPlanner
         }
 
         return new PostingPlan(Array.Empty<NewLotPlan>(), movements, lines);
+    }
+
+    private static PostingPlan PlanTransfer(
+        DocumentSnapshot doc,
+        IReadOnlyDictionary<int, Product> products,
+        IReadOnlyDictionary<int, Unit> units,
+        IReadOnlyList<LotStockSnapshot> warehouseLots,
+        DateTimeOffset now)
+    {
+        if (doc.WarehouseToId is not int warehouseToId)
+            throw new DomainException("Укажите склад-получатель.");
+        if (warehouseToId == doc.WarehouseId)
+            throw new DomainException("Склад-источник и склад-получатель должны различаться.");
+
+        var validated = ValidateConsumingLines(DocumentType.Transfer, doc.Lines, products, units);
+        var candidates = GroupCandidates(warehouseLots);
+
+        var newLots = new List<NewLotPlan>();
+        var movements = new List<MovementPlan>();
+        var lines = new List<LinePostPlan>();
+
+        for (var i = 0; i < validated.Count; i++)
+        {
+            var v = validated[i];
+            var allocations = FifoAllocator.Allocate(
+                v.StorageQuantity,
+                null,
+                v.Product.Name,
+                v.Unit.ShortName,
+                i + 1,
+                candidates.TryGetValue(v.Product.Id, out var list) ? list : Array.Empty<FifoAllocator.FifoLot>(),
+                out var totalCost);
+
+            var consumptions = allocations
+                .Select(a => new ConsumptionPlan(a.LotId, a.Quantity, a.UnitCost, a.Amount))
+                .ToList();
+
+            // Расход по складу-источнику со списанием по FIFO из его партий.
+            movements.Add(new MovementPlan(
+                DocumentType.Transfer, doc.Id, v.Line.Id, doc.DocDate, doc.WarehouseId, v.Product.Id,
+                null, -v.StorageQuantity, -totalCost, now, null, consumptions));
+
+            // Приход на склад-получатель: на каждую списанную долю партии создаётся партия
+            // с тем же количеством и той же себестоимостью, чтобы стоимость не менялась.
+            foreach (var allocation in allocations)
+            {
+                var newLotIndex = newLots.Count;
+                newLots.Add(new NewLotPlan(
+                    v.Product.Id,
+                    warehouseToId,
+                    doc.DocDate,
+                    allocation.UnitCost,
+                    allocation.Quantity,
+                    null,
+                    null,
+                    v.Line.Id));
+
+                movements.Add(new MovementPlan(
+                    DocumentType.Transfer, doc.Id, v.Line.Id, doc.DocDate, warehouseToId, v.Product.Id,
+                    new LotRef.New(newLotIndex), allocation.Quantity, allocation.Amount, now, null,
+                    Array.Empty<ConsumptionPlan>()));
+            }
+
+            lines.Add(new LinePostPlan(i, null, 0m, totalCost));
+        }
+
+        return new PostingPlan(newLots, movements, lines);
     }
 
     private static PostingPlan PlanCapitalization(

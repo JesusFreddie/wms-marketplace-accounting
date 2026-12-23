@@ -130,8 +130,10 @@ public sealed class CatalogService
         {
             var sku = (input.Sku ?? string.Empty).Trim();
             var name = (input.Name ?? string.Empty).Trim();
+            var barcode = string.IsNullOrWhiteSpace(input.Barcode) ? null : input.Barcode.Trim();
             if (sku.Length == 0) throw new DomainException("Укажите внутренний артикул (SKU).");
             if (name.Length == 0) throw new DomainException("Укажите наименование товара.");
+            if (barcode is { Length: > 64 }) throw new DomainException("Штрихкод не должен превышать 64 символа.");
             if (input.VatRate < 0 || input.VatRate > 100)
                 throw new DomainException("Ставка НДС должна быть в диапазоне от 0 до 100 %.");
 
@@ -140,6 +142,9 @@ public sealed class CatalogService
                        ?? throw new DomainException("Выберите единицу измерения.");
             if (await uow.Products.IsSkuTakenAsync(sku, input.Id, ct))
                 throw new DomainException($"Товар с артикулом «{sku}» уже существует.");
+            if (barcode is not null && await uow.Products.IsBarcodeTakenAsync(barcode, input.Id, ct))
+                throw new DomainException(
+                    $"Штрихкод «{barcode}» уже используется другим товаром. Укажите другой штрихкод.");
 
             Product entity;
             if (input.Id is int id)
@@ -155,9 +160,11 @@ public sealed class CatalogService
 
             entity.Sku = sku;
             entity.Name = name;
+            entity.Barcode = barcode;
             entity.UnitId = unit.Id;
             entity.VatRate = input.VatRate;
             entity.IsActive = input.IsActive;
+            await RebuildSearchTextAsync(uow, entity, null, ct);
 
             await uow.SaveChangesAsync(ct);
             return Result<int>.Ok(entity.Id);
@@ -203,6 +210,10 @@ public sealed class CatalogService
             entity.Marketplace = input.Marketplace;
             entity.ExternalSku = externalSku;
 
+            var product = await uow.Products.GetByIdAsync(entity.ProductId, ct);
+            if (product is not null)
+                await RebuildSearchTextAsync(uow, product, entity, ct);
+
             await uow.SaveChangesAsync(ct);
             return Result<int>.Ok(entity.Id);
         }
@@ -210,5 +221,26 @@ public sealed class CatalogService
         {
             return Result<int>.Fail(ex.Message);
         }
+    }
+
+    private static async Task RebuildSearchTextAsync(
+        IWmsUnitOfWork uow, Product product, MarketplaceSku? pendingSku, CancellationToken ct)
+    {
+        var external = new List<string>();
+        if (product.Id != 0)
+        {
+            var existing = await uow.MarketplaceSkus.ListByProductAsync(product.Id, ct);
+            foreach (var sku in existing)
+            {
+                if (pendingSku is not null && sku.Id == pendingSku.Id)
+                    continue;
+                external.Add(sku.ExternalSku);
+            }
+        }
+
+        if (pendingSku is not null && !string.IsNullOrWhiteSpace(pendingSku.ExternalSku))
+            external.Add(pendingSku.ExternalSku);
+
+        product.SearchText = ProductSearchText.Build(product.Sku, product.Name, product.Barcode, external);
     }
 }

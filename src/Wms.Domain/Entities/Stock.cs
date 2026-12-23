@@ -10,6 +10,7 @@ public class Lot
     public int WarehouseId { get; set; }
     public int? ReceiptLineId { get; set; }
     public int? CapitalizationLineId { get; set; }
+    public int? TransferLineId { get; set; }
 
     /// <summary>Цена за единицу хранения.</summary>
     public decimal UnitCost { get; set; }

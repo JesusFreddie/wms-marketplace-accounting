@@ -25,16 +25,23 @@ public class WmsDbContext : DbContext
     public DbSet<CapitalizationLine> CapitalizationLines => Set<CapitalizationLine>();
     public DbSet<WriteOff> WriteOffs => Set<WriteOff>();
     public DbSet<WriteOffLine> WriteOffLines => Set<WriteOffLine>();
+    public DbSet<Transfer> Transfers => Set<Transfer>();
+    public DbSet<TransferLine> TransferLines => Set<TransferLine>();
 
     public DbSet<Lot> Lots => Set<Lot>();
     public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<LotConsumption> LotConsumptions => Set<LotConsumption>();
+    public DbSet<TransitItem> TransitItems => Set<TransitItem>();
+    public DbSet<ExpenseKind> ExpenseKinds => Set<ExpenseKind>();
+    public DbSet<ExpenseEntry> ExpenseEntries => Set<ExpenseEntry>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         ConfigureCatalog(modelBuilder);
         ConfigureDocuments(modelBuilder);
         ConfigureStock(modelBuilder);
+        ConfigureTransit(modelBuilder);
+        ConfigureExpenses(modelBuilder);
     }
 
     private static void ConfigureCatalog(ModelBuilder modelBuilder)
@@ -65,8 +72,14 @@ public class WmsDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Sku).HasMaxLength(64).IsRequired();
             e.Property(x => x.Name).HasMaxLength(300).IsRequired();
+            e.Property(x => x.Barcode).HasMaxLength(64);
+            e.Property(x => x.SearchText).HasMaxLength(2000).IsRequired();
             e.Property(x => x.VatRate).HasPrecision(5, 2);
             e.HasIndex(x => x.Sku).IsUnique();
+            e.HasIndex(x => x.Name);
+            // Пустые штрихкоды допустимы многократно; заполненные — уникальны.
+            e.HasIndex(x => x.Barcode).IsUnique().HasFilter("\"Barcode\" IS NOT NULL");
+            e.HasIndex(x => x.SearchText);
             e.HasOne(x => x.Unit)
                 .WithMany()
                 .HasForeignKey(x => x.UnitId)
@@ -79,6 +92,7 @@ public class WmsDbContext : DbContext
             e.HasKey(x => x.Id);
             e.Property(x => x.Marketplace).HasConversion<string>().HasMaxLength(24).IsRequired();
             e.Property(x => x.ExternalSku).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => x.ExternalSku);
             e.HasIndex(x => new { x.Marketplace, x.ExternalSku }).IsUnique();
             e.HasOne(x => x.Product)
                 .WithMany()
@@ -97,9 +111,11 @@ public class WmsDbContext : DbContext
             e.Property(x => x.Number).HasMaxLength(32).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
             e.Property(x => x.Comment).HasMaxLength(1000);
+            e.Property(x => x.Kind).HasConversion<string>().HasMaxLength(16).IsRequired();
             e.HasIndex(x => x.Number).IsUnique();
             e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.ReceiptId).OnDelete(DeleteBehavior.Cascade);
+            e.HasMany(x => x.TransitItems).WithOne().HasForeignKey(x => x.ReceiptId).OnDelete(DeleteBehavior.Cascade);
         });
         modelBuilder.Entity<ReceiptLine>(e =>
         {
@@ -119,6 +135,10 @@ public class WmsDbContext : DbContext
             e.Property(x => x.Number).HasMaxLength(32).IsRequired();
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
             e.Property(x => x.Comment).HasMaxLength(1000);
+            e.Property(x => x.Marketplace).HasConversion<string>().HasMaxLength(24);
+            e.Property(x => x.ExternalOrderId).HasMaxLength(100);
+            e.Property(x => x.CommissionAmount).HasPrecision(18, 2);
+            e.Property(x => x.LogisticsAmount).HasPrecision(18, 2);
             e.HasIndex(x => x.Number).IsUnique();
             e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.SaleId).OnDelete(DeleteBehavior.Cascade);
@@ -203,6 +223,30 @@ public class WmsDbContext : DbContext
             e.HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
             e.HasIndex(x => x.WriteOffId);
         });
+
+        // ---- Transfer
+        modelBuilder.Entity<Transfer>(e =>
+        {
+            e.ToTable("Transfers");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Number).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
+            e.Property(x => x.Comment).HasMaxLength(1000);
+            e.Ignore(x => x.WarehouseId);
+            e.HasIndex(x => x.Number).IsUnique();
+            e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseFromId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseToId).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Lines).WithOne().HasForeignKey(x => x.TransferId).OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<TransferLine>(e =>
+        {
+            e.ToTable("TransferLines");
+            e.HasKey(x => x.Id);
+            ConfigureLine(e);
+            e.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
+            e.HasIndex(x => x.TransferId);
+        });
     }
 
     private static void ConfigureLine<TLine>(Microsoft.EntityFrameworkCore.Metadata.Builders.EntityTypeBuilder<TLine> e)
@@ -213,6 +257,75 @@ public class WmsDbContext : DbContext
         e.Property(nameof(ReceiptLine.Price)).HasPrecision(18, 4);
         e.Property(nameof(ReceiptLine.Amount)).HasPrecision(18, 4);
         e.HasIndex(nameof(ReceiptLine.ProductId));
+    }
+
+    private static void ConfigureTransit(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<TransitItem>(e =>
+        {
+            e.ToTable("TransitItems");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
+            e.Property(x => x.Quantity).HasPrecision(18, 3);
+            e.Property(x => x.Price).HasPrecision(18, 4);
+            e.Property(x => x.Amount).HasPrecision(18, 4);
+            e.HasIndex(x => x.ReceiptLineId).IsUnique();
+            e.HasIndex(x => x.ReceiptId);
+            e.HasIndex(x => x.ProductId);
+            e.HasIndex(x => x.WarehouseId);
+            e.HasIndex(x => x.ExpectedDeliveryDate);
+            e.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Unit>().WithMany().HasForeignKey(x => x.UnitId).OnDelete(DeleteBehavior.Restrict);
+        });
+    }
+
+    private static void ConfigureExpenses(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<ExpenseKind>(e =>
+        {
+            e.ToTable("ExpenseKinds");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Code).HasMaxLength(32).IsRequired();
+            e.Property(x => x.Name).HasMaxLength(200).IsRequired();
+            e.HasIndex(x => x.Code).IsUnique();
+        });
+
+        modelBuilder.Entity<ExpenseEntry>(e =>
+        {
+            e.ToTable("ExpenseEntries");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Amount).HasPrecision(18, 2);
+            e.Property(x => x.VatAmount).HasPrecision(18, 2);
+            e.Property(x => x.Currency).HasMaxLength(8).IsRequired();
+            e.Property(x => x.Period).HasMaxLength(7).IsRequired();
+            e.Property(x => x.DocumentNumber).HasMaxLength(64);
+            e.Property(x => x.Comment).HasMaxLength(1000);
+            e.Property(x => x.ExternalKey).HasMaxLength(200);
+            e.Property(x => x.Source).HasConversion<string>().HasMaxLength(16).IsRequired();
+            e.Property(x => x.Status).HasConversion<string>().HasMaxLength(16).IsRequired();
+            e.Property(x => x.Marketplace).HasConversion<string>().HasMaxLength(24);
+
+            e.HasIndex(x => x.ExpenseDate);
+            e.HasIndex(x => x.Period);
+            e.HasIndex(x => x.ExpenseKindId);
+            e.HasIndex(x => x.Marketplace);
+            e.HasIndex(x => x.SaleId);
+            e.HasIndex(x => x.SaleLineId);
+            e.HasIndex(x => x.ProductId);
+            e.HasIndex(x => x.ReversalOfEntryId);
+            // Ключ идемпотентности уникален там, где задан.
+            e.HasIndex(x => new { x.ExternalKey, x.Marketplace })
+                .IsUnique()
+                .HasFilter("\"ExternalKey\" IS NOT NULL");
+
+            e.HasOne(x => x.Kind).WithMany().HasForeignKey(x => x.ExpenseKindId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Sale>().WithMany().HasForeignKey(x => x.SaleId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<SaleLine>().WithMany().HasForeignKey(x => x.SaleLineId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Product>().WithMany().HasForeignKey(x => x.ProductId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<Warehouse>().WithMany().HasForeignKey(x => x.WarehouseId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne<ExpenseEntry>().WithMany().HasForeignKey(x => x.ReversalOfEntryId).OnDelete(DeleteBehavior.Restrict);
+        });
     }
 
     private static void ConfigureStock(ModelBuilder modelBuilder)
@@ -228,6 +341,7 @@ public class WmsDbContext : DbContext
             e.HasIndex(x => new { x.WarehouseId, x.ProductId, x.DocDate });
             e.HasIndex(x => x.ReceiptLineId);
             e.HasIndex(x => x.CapitalizationLineId);
+            e.HasIndex(x => x.TransferLineId);
         });
 
         modelBuilder.Entity<StockMovement>(e =>

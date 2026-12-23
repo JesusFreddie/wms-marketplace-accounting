@@ -39,19 +39,25 @@ public sealed class WmsTestHost : IAsyncDisposable
         UowFactory = WmsUnitOfWorkFactory.FromOptions(options);
         Clock = new TestClock();
         Catalog = new CatalogService(UowFactory);
+        ProductSearch = new ProductSearchService(UowFactory);
         Documents = new DocumentService(UowFactory, Clock);
         Posting = new DocumentPostingService(UowFactory, Clock);
         Queries = new DocumentQueryService(UowFactory);
-        Reports = new ReportService(UowFactory);
+        Reports = new ReportService(UowFactory, ProductSearch);
+        Transit = new TransitService(UowFactory, Clock);
+        Expenses = new ExpenseService(UowFactory, Clock);
     }
 
     public IWmsUnitOfWorkFactory UowFactory { get; }
     public TestClock Clock { get; }
     public CatalogService Catalog { get; }
+    public ProductSearchService ProductSearch { get; }
     public DocumentService Documents { get; }
     public DocumentPostingService Posting { get; }
     public DocumentQueryService Queries { get; }
     public ReportService Reports { get; }
+    public TransitService Transit { get; }
+    public ExpenseService Expenses { get; }
 
     public int UnitSh { get; private set; }
     public int UnitKg { get; private set; }
@@ -88,11 +94,14 @@ public sealed class WmsTestHost : IAsyncDisposable
         }));
     }
 
-    public async Task<int> AddProductAsync(string sku, string name, int unitId, decimal vat = 20m)
+    public async Task<int> AddProductAsync(
+        string sku, string name, int unitId, decimal vat = 20m,
+        string? barcode = null, bool isActive = true)
     {
         return Ok(await Catalog.SaveProductAsync(new ProductInput
         {
-            Sku = sku, Name = name, UnitId = unitId, VatRate = vat
+            Sku = sku, Name = name, UnitId = unitId, VatRate = vat,
+            Barcode = barcode, IsActive = isActive
         }));
     }
 

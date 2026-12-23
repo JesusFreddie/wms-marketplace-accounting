@@ -28,6 +28,7 @@ public sealed class ProductInput
     public int UnitId { get; set; }
     public decimal VatRate { get; set; }
     public bool IsActive { get; set; } = true;
+    public string? Barcode { get; set; }
 }
 
 public sealed class MarketplaceSkuInput

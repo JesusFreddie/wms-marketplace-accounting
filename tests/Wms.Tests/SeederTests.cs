@@ -17,8 +17,9 @@ public class SeederTests
         Assert.Equal(4, (await host.Catalog.GetUnitsAsync()).Count);
         Assert.Equal(4, (await host.Catalog.GetWarehousesAsync()).Count);
         var products = await host.Catalog.GetProductsAsync();
-        Assert.Equal(6, products.Count);
-        Assert.Equal(7, (await host.Catalog.GetMarketplaceSkusAsync()).Count);
+        Assert.InRange(products.Count, 300, 500);
+        Assert.Equal(306, products.Count);
+        Assert.Equal(475, (await host.Catalog.GetMarketplaceSkusAsync()).Count);
 
         // В базе есть проведённые, сторнированная и черновая реализации.
         var sales = await host.Queries.GetListAsync(DocumentType.Sale);
@@ -55,7 +56,7 @@ public class SeederTests
         // Повторный запуск сидера ничего не дублирует.
         await seeder.SeedAsync();
         Assert.Equal(4, (await host.Catalog.GetWarehousesAsync()).Count);
-        Assert.Equal(6, (await host.Catalog.GetProductsAsync()).Count);
+        Assert.Equal(306, (await host.Catalog.GetProductsAsync()).Count);
         Assert.Equal(sales.Count, (await host.Queries.GetListAsync(DocumentType.Sale)).Count);
     }
 }

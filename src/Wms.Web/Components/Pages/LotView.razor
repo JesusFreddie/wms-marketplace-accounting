@@ -1,7 +1,7 @@
 @page "/lots/{Id:int}"
 @inject ReportService Reports
 
-<PageTitle>@(_details is null ? "Партия" : $"Партия №{_details.Lot.LotId}") · WMS</PageTitle>
+<PageTitle>@(_details is null ? "Партия" : $"Партия №{_details.Lot.LotNumber}") · WMS</PageTitle>
 
 @if (!string.IsNullOrEmpty(_error))
 {
@@ -19,7 +19,7 @@ else
     <div class="page-head">
         <div>
             <a class="back-link" href="/lots">← Партии</a>
-            <h1>Партия №@lot.LotId</h1>
+            <h1>Партия №@lot.LotNumber</h1>
             <p class="muted">@lot.ProductName · @lot.Sku · @lot.WarehouseName</p>
         </div>
         <div class="page-actions">

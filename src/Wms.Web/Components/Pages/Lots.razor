@@ -80,7 +80,7 @@
                     @foreach (var lot in _rows)
                     {
                         <tr class="@(lot.Quantity <= 0m ? "row-muted" : string.Empty)">
-                            <td class="nowrap"><a class="doc-link" href="@($"/lots/{lot.LotId}")">№@lot.LotId</a></td>
+                            <td class="nowrap"><a class="doc-link" href="@($"/lots/{lot.LotId}")">№@lot.LotNumber</a></td>
                             <td class="nowrap">@Fmt.Date(lot.DocDate)</td>
                             <td>@lot.WarehouseName</td>
                             <td>

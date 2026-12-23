@@ -1,0 +1,553 @@
+@* Строки документа: одна разметка и одна сетка для панели создания и полной формы. *@
+@using System.Globalization
+@inject ProductPickerService PickerService
+@inject IJSRuntime JS
+
+@if (Compact)
+{
+    <div class="lines-block">
+        @for (var i = 0; i < Lines.Count; i++)
+        {
+            var index = i;
+            var line = Lines[i];
+            var product = ProductById(line.ProductId);
+            var unit = UnitShort(line.ProductId);
+            var available = AvailableFor?.Invoke(line.ProductId) ?? 0m;
+            <div class="line-row">
+                <div class="line-field line-product">
+                    <div class="line-label-row">
+                        <label class="line-label" for="@FieldId(index, "product")">Товар</label>
+                        @if (!string.IsNullOrEmpty(unit))
+                        {
+                            <span class="unit-badge" title="Единица измерения">@unit</span>
+                        }
+                    </div>
+                    @if (product is not null)
+                    {
+                        <div class="product-selected">
+                            <button id="@FieldId(index, "product")"
+                                    type="button"
+                                    class="product-selected-main"
+                                    title="Заменить товар"
+                                    @onclick="() => OpenPickerSingleAsync(line)">
+                                <span class="product-selected-name">@ProductLabel(product)</span>
+                                <span class="product-replace">Заменить</span>
+                            </button>
+                            <button type="button"
+                                    class="product-clear"
+                                    aria-label="Очистить товар"
+                                    title="Очистить"
+                                    @onclick="() => ClearProductAsync(line)">
+                                <Icon Name="x" />
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button id="@FieldId(index, "product")"
+                                type="button"
+                                class="product-add-btn"
+                                @onclick="() => OpenPickerSingleAsync(line)">
+                            <Icon Name="plus" /> Добавить товар
+                        </button>
+                    }
+                    @if (ShowStockHint && product is not null)
+                    {
+                        <span class="line-stock @(available < line.Quantity ? "low" : string.Empty)">
+                            Доступно: @Fmt.Qty(available) @unit
+                        </span>
+                    }
+                </div>
+
+                <div class="line-field line-qty">
+                    <label class="line-label" for="@FieldId(index, "qty")">Кол-во</label>
+                    <input id="@FieldId(index, "qty")"
+                           class="input input-num"
+                           type="text"
+                           inputmode="decimal"
+                           value="@QtyInputValue(line.Quantity)"
+                           @onchange="e => OnQuantityChangedAsync(line, e)" />
+                </div>
+
+                @if (ShowPrice)
+                {
+                    <div class="line-field line-price">
+                        <label class="line-label" for="@FieldId(index, "price")">Цена</label>
+                        <input id="@FieldId(index, "price")"
+                               class="input input-num"
+                               type="text"
+                               inputmode="decimal"
+                               @bind="line.Price" @bind:after="NotifyChangedAsync" />
+                    </div>
+                }
+                else
+                {
+                    <div class="line-field line-price">
+                        <span class="line-label">Цена</span>
+                        <span class="line-fifo muted">по FIFO</span>
+                    </div>
+                }
+
+                <div class="line-field line-total">
+                    <span class="line-label">Итог</span>
+                    <span class="line-amount num">
+                        @if (ShowPrice)
+                        {
+                            @Fmt.Money(PreviewAmount(line))
+                        }
+                        else
+                        {
+                            <span class="muted">—</span>
+                        }
+                    </span>
+                </div>
+
+                <div class="line-field line-remove-cell">
+                    <span class="line-label line-label-spacer" aria-hidden="true">&nbsp;</span>
+                    <button class="line-remove"
+                            type="button"
+                            aria-label="Удалить строку"
+                            title="@(Lines.Count <= 1 ? "Нельзя удалить единственную строку" : "Удалить строку")"
+                            disabled="@(Lines.Count <= 1)"
+                            @onclick="() => RemoveLineAsync(line)">
+                        <Icon Name="trash" />
+                    </button>
+                </div>
+            </div>
+        }
+
+        <button class="add-line" type="button" @onclick="OpenPickerMultiAsync">
+            <Icon Name="plus" /> Добавить товар
+        </button>
+    </div>
+}
+else
+{
+    <div class="doc-lines doc-lines--@Type.ToString().ToLowerInvariant()">
+        <div class="doc-lines-head doc-grid" aria-hidden="true">
+            <span class="doc-head-index">№</span>
+            <span>Товар</span>
+            <span>Кол-во</span>
+            <span>Коэф.</span>
+            @if (HasPrice)
+            {
+                <span class="num">@PriceHeader</span>
+            }
+            <span class="num">@TotalHeader</span>
+            <span></span>
+        </div>
+
+        @for (var i = 0; i < Lines.Count; i++)
+        {
+            var index = i;
+            var line = Lines[i];
+            var product = ProductById(line.ProductId);
+            var unit = UnitShort(line.ProductId);
+            <div class="doc-line-item" data-line="@index">
+                <div class="doc-line doc-grid">
+                    <div class="doc-field doc-field-index muted">@(index + 1)</div>
+
+                    <div class="doc-field doc-field-product">
+                        <label class="doc-cell-label" for="@FieldId(index, "product")">Товар</label>
+                        @if (product is not null)
+                        {
+                            <div class="product-selected">
+                                <button id="@FieldId(index, "product")"
+                                        type="button"
+                                        class="product-selected-main"
+                                        title="Заменить товар"
+                                        @onclick="() => OpenPickerSingleAsync(line)">
+                                    <span class="product-selected-name">@ProductLabel(product)</span>
+                                    <span class="product-replace">Заменить</span>
+                                </button>
+                                <button type="button"
+                                        class="product-clear"
+                                        aria-label="Очистить товар"
+                                        title="Очистить"
+                                        @onclick="() => ClearProductAsync(line)">
+                                    <Icon Name="x" />
+                                </button>
+                            </div>
+                        }
+                        else
+                        {
+                            <button id="@FieldId(index, "product")"
+                                    type="button"
+                                    class="product-add-btn"
+                                    @onclick="() => OpenPickerSingleAsync(line)">
+                                <Icon Name="plus" /> Добавить товар
+                            </button>
+                        }
+                    </div>
+
+                    <div class="doc-field doc-field-qty">
+                        <label class="doc-cell-label" for="@FieldId(index, "qty")">Кол-во</label>
+                        <div class="qty-input-wrap @(string.IsNullOrEmpty(unit) ? string.Empty : "has-unit")">
+                            <input id="@FieldId(index, "qty")"
+                                   class="input input-num"
+                                   type="text"
+                                   inputmode="decimal"
+                                   value="@QtyInputValue(line.Quantity)"
+                                   @onchange="e => OnQuantityChangedAsync(line, e)" />
+                            @if (!string.IsNullOrEmpty(unit))
+                            {
+                                <span class="unit-badge unit-badge-inside" title="Единица измерения">@unit</span>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="doc-field doc-field-coef">
+                        <label class="doc-cell-label" for="@FieldId(index, "coef")">Коэф.</label>
+                        <input id="@FieldId(index, "coef")"
+                               class="input input-num"
+                               type="text"
+                               inputmode="decimal"
+                               @bind="line.ConversionFactor" @bind:after="NotifyChangedAsync" />
+                    </div>
+
+                    @if (HasPrice)
+                    {
+                        <div class="doc-field doc-field-price">
+                            <label class="doc-cell-label" for="@FieldId(index, "price")">@PriceHeader</label>
+                            <input id="@FieldId(index, "price")"
+                                   class="input input-num"
+                                   type="text"
+                                   inputmode="decimal"
+                                   @bind="line.Price" @bind:after="NotifyChangedAsync" />
+                        </div>
+                    }
+
+                    <div class="doc-field doc-field-total">
+                        <span class="doc-cell-label">Итог</span>
+                        <span class="line-amount num">
+                            @if (IsCostCalculated(Type, line))
+                            {
+                                <span class="muted">@(Type == DocumentType.Capitalization ? "по цене партии" : "по FIFO")</span>
+                            }
+                            else
+                            {
+                                @Fmt.Money(PreviewAmount(line))
+                            }
+                        </span>
+                    </div>
+
+                    <div class="doc-field doc-field-remove">
+                        <button class="line-remove"
+                                type="button"
+                                aria-label="Удалить строку"
+                                title="@(Lines.Count <= 1 ? "Нельзя удалить единственную строку" : "Удалить строку")"
+                                disabled="@(Lines.Count <= 1)"
+                                @onclick="() => RemoveLineAsync(line)">
+                            <Icon Name="trash" />
+                        </button>
+                    </div>
+                </div>
+
+                @if (Type == DocumentType.Sale)
+                {
+                    <div class="doc-line-extra doc-extra-grid doc-extra-grid--sale">
+                        <div class="doc-field">
+                            <label class="doc-cell-label doc-cell-label--visible" for="@FieldId(index, "lot")">Партия</label>
+                            <select id="@FieldId(index, "lot")" class="input" @bind="line.LotId" @bind:after="NotifyChangedAsync">
+                                <option value="">FIFO (авто)</option>
+                                @foreach (var lot in LotsFor(line))
+                                {
+                                    <option value="@lot.LotId">№@lot.LotNumber · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="doc-field">
+                            <label class="doc-cell-label doc-cell-label--visible" for="@FieldId(index, "marketplace")">Площадка</label>
+                            <select id="@FieldId(index, "marketplace")" class="input" @bind="line.Marketplace" @bind:after="NotifyChangedAsync">
+                                <option value="">— нет —</option>
+                                @foreach (var mp in Enum.GetValues<Marketplace>())
+                                {
+                                    <option value="@mp">@mp.ToTitle()</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="doc-field">
+                            <label class="doc-cell-label doc-cell-label--visible" for="@FieldId(index, "order")">Внешний заказ</label>
+                            <input id="@FieldId(index, "order")" class="input" maxlength="100" placeholder="Номер заказа" @bind="line.ExternalOrderId" @bind:after="NotifyChangedAsync" />
+                        </div>
+                    </div>
+                }
+                else if (Type == DocumentType.Receipt)
+                {
+                    @* Для прихода все поля уже в основной сетке: единица — бейджем в количестве, коэффициент — отдельной колонкой. *@
+                }
+                else if (Type == DocumentType.Capitalization)
+                {
+                    <div class="doc-line-extra doc-extra-grid doc-extra-grid--cap">
+                        <div class="doc-field">
+                            <span class="doc-cell-label doc-cell-label--visible">Возврат в партию</span>
+                            <label class="checkbox-line" for="@FieldId(index, "return")">
+                                <input id="@FieldId(index, "return")" type="checkbox"
+                                       checked="@line.ReturnToOriginalLot"
+                                       @onchange="e => OnReturnToggleAsync(line, e)" />
+                                <span>в исходную</span>
+                            </label>
+                        </div>
+                        <div class="doc-field">
+                            <label class="doc-cell-label doc-cell-label--visible" for="@FieldId(index, "lotprice")">Партия / цена</label>
+                            @if (line.ReturnToOriginalLot)
+                            {
+                                <select id="@FieldId(index, "lotprice")" class="input" @bind="line.LotId" @bind:after="NotifyChangedAsync">
+                                    <option value="">Выберите партию</option>
+                                    @foreach (var lot in LotsFor(line))
+                                    {
+                                        <option value="@lot.LotId">№@lot.LotNumber · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
+                                    }
+                                </select>
+                            }
+                            else
+                            {
+                                <input id="@FieldId(index, "lotprice")"
+                                       class="input input-num"
+                                       type="text"
+                                       inputmode="decimal"
+                                       placeholder="Цена за ед. хранения"
+                                       @bind="line.Price" @bind:after="NotifyChangedAsync" />
+                            }
+                        </div>
+                    </div>
+                }
+                else if (Type == DocumentType.Transfer)
+                {
+                    <div class="doc-line-extra doc-line-note muted">
+                        Списание со склада-источника: FIFO (авто) — себестоимость рассчитывается при проведении.
+                    </div>
+                }
+                else
+                {
+                    <div class="doc-line-extra doc-extra-grid doc-extra-grid--lot">
+                        <div class="doc-field">
+                            <label class="doc-cell-label doc-cell-label--visible" for="@FieldId(index, "lot")">Партия</label>
+                            <select id="@FieldId(index, "lot")" class="input" @bind="line.LotId" @bind:after="NotifyChangedAsync">
+                                <option value="">FIFO (авто)</option>
+                                @foreach (var lot in LotsFor(line))
+                                {
+                                    <option value="@lot.LotId">№@lot.LotNumber · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
+                                }
+                            </select>
+                        </div>
+                    </div>
+                }
+            </div>
+        }
+
+        <button class="add-line add-line-full" type="button" @onclick="OpenPickerMultiAsync">
+            <Icon Name="plus" /> Добавить товар
+        </button>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public DocumentType Type { get; set; }
+    [Parameter, EditorRequired] public List<DocumentLineInput> Lines { get; set; } = new();
+    [Parameter, EditorRequired] public IReadOnlyList<Product> Products { get; set; } = Array.Empty<Product>();
+    [Parameter] public IReadOnlyList<LotRow> Lots { get; set; } = Array.Empty<LotRow>();
+    [Parameter] public int WarehouseId { get; set; }
+    [Parameter] public bool Compact { get; set; }
+    [Parameter] public Func<DocumentLineInput, decimal> PreviewAmount { get; set; } = _ => 0m;
+    [Parameter] public Func<int, decimal>? AvailableFor { get; set; }
+    [Parameter] public Func<int, string>? UnitShortFor { get; set; }
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private readonly string _uid = Guid.NewGuid().ToString("N")[..8];
+    private string? _pendingFocusId;
+
+    private bool HasPrice => Type is DocumentType.Sale or DocumentType.Receipt;
+    private bool ShowPrice => Type is DocumentType.Sale or DocumentType.Receipt or DocumentType.Capitalization;
+    private bool ShowStockHint => Type is DocumentType.Sale or DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer;
+
+    private string PriceHeader => Type == DocumentType.Sale ? "Цена продажи" : "Цена за ед. хранения";
+
+    private string TotalHeader => Type switch
+    {
+        DocumentType.Sale => "Выручка",
+        DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer => "Себестоимость",
+        _ => "Стоимость"
+    };
+
+    private string FieldId(int index, string field) => $"{_uid}-{field}-{index}";
+
+    private Product? ProductById(int id) => id <= 0 ? null : Products.FirstOrDefault(p => p.Id == id);
+
+    private string UnitShort(int productId)
+    {
+        if (UnitShortFor is not null)
+            return UnitShortFor(productId);
+        var product = ProductById(productId);
+        return product?.Unit?.ShortName ?? string.Empty;
+    }
+
+    private string ProductLabel(Product p)
+    {
+        var sku = p.Sku?.Trim() ?? string.Empty;
+        var name = p.Name?.Trim() ?? string.Empty;
+        string label;
+        if (sku.Length > 0 && name.Length > 0)
+            label = $"{sku} · {name}";
+        else if (sku.Length > 0)
+            label = sku;
+        else if (name.Length > 0)
+            label = name;
+        else
+            label = "Без названия";
+
+        if (!Compact && !p.IsActive)
+            label += " (неактивен)";
+        return label;
+    }
+
+    private IEnumerable<LotRow> LotsFor(DocumentLineInput line) =>
+        line.ProductId <= 0
+            ? Enumerable.Empty<LotRow>()
+            : Lots.Where(l => l.ProductId == line.ProductId &&
+                              l.WarehouseId == WarehouseId &&
+                              l.Quantity > 0m);
+
+    private static bool IsCostCalculated(DocumentType type, DocumentLineInput line) =>
+        type is DocumentType.Issue or DocumentType.WriteOff or DocumentType.Transfer ||
+        (type == DocumentType.Capitalization && line.ReturnToOriginalLot);
+
+    private async Task OpenPickerSingleAsync(DocumentLineInput line)
+    {
+        var result = await PickerService.PickAsync(new ProductPickerRequest(
+            ProductPickerMode.Single,
+            WarehouseId,
+            Array.Empty<int>()));
+        if (result is null || result.Items.Count == 0)
+            return;
+
+        var index = Lines.IndexOf(line);
+        if (index < 0)
+            return;
+
+        var item = result.Items[0];
+        line.ProductId = item.ProductId;
+        line.LotId = null;
+        _pendingFocusId = FieldId(index, "qty");
+        await OnChanged.InvokeAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task OpenPickerMultiAsync()
+    {
+        var existing = Lines
+            .Where(l => l.ProductId > 0)
+            .Select(l => l.ProductId)
+            .Distinct()
+            .ToList();
+
+        var result = await PickerService.PickAsync(new ProductPickerRequest(
+            ProductPickerMode.Multiple,
+            WarehouseId,
+            existing));
+        if (result is null || result.Items.Count == 0)
+            return;
+
+        var items = result.Items
+            .Where(item => item.ProductId > 0 && Lines.All(l => l.ProductId != item.ProductId))
+            .ToList();
+        if (items.Count == 0)
+            return;
+
+        int firstFocusIndex;
+        if (Lines.Count == 1 && Lines[0].ProductId == 0 && Lines[0].Quantity == 0m)
+        {
+            var line = Lines[0];
+            var first = items[0];
+            line.ProductId = first.ProductId;
+            line.LotId = null;
+            line.Quantity = 0m;
+            line.Price = 0m;
+            line.ConversionFactor = 1m;
+            firstFocusIndex = 0;
+            items.RemoveAt(0);
+        }
+        else
+        {
+            firstFocusIndex = Lines.Count;
+        }
+
+        foreach (var item in items)
+        {
+            Lines.Add(new DocumentLineInput
+            {
+                ProductId = item.ProductId,
+                Quantity = 0m,
+                Price = 0m,
+                ConversionFactor = 1m
+            });
+        }
+
+        _pendingFocusId = FieldId(firstFocusIndex, "qty");
+        await OnChanged.InvokeAsync();
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task ClearProductAsync(DocumentLineInput line)
+    {
+        line.ProductId = 0;
+        line.LotId = null;
+        line.Quantity = 0m;
+        line.Price = 0m;
+        line.ConversionFactor = 1m;
+        await OnChanged.InvokeAsync();
+    }
+
+    private Task NotifyChangedAsync() => OnChanged.InvokeAsync();
+
+    private static string QtyInputValue(decimal value) =>
+        value == 0m ? string.Empty : Fmt.Qty(value);
+
+    private async Task OnQuantityChangedAsync(DocumentLineInput line, ChangeEventArgs e)
+    {
+        var text = e.Value?.ToString();
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            line.Quantity = 0m;
+        }
+        else
+        {
+            text = text.Trim();
+            if (decimal.TryParse(text, NumberStyles.Number, CultureInfo.CurrentCulture, out var value) ||
+                decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out value))
+            {
+                line.Quantity = value;
+            }
+        }
+
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task OnReturnToggleAsync(DocumentLineInput line, ChangeEventArgs e)
+    {
+        line.ReturnToOriginalLot = e.Value is bool value && value;
+        if (line.ReturnToOriginalLot)
+            line.Price = 0m;
+        else
+            line.LotId = null;
+        await OnChanged.InvokeAsync();
+    }
+
+    private async Task RemoveLineAsync(DocumentLineInput line)
+    {
+        if (Lines.Count <= 1)
+            return;
+        Lines.Remove(line);
+        await OnChanged.InvokeAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_pendingFocusId is null)
+            return;
+
+        var id = _pendingFocusId;
+        _pendingFocusId = null;
+        await JS.InvokeVoidAsync("wmsDrawer.focusElementId", id);
+    }
+}

@@ -9,7 +9,10 @@ public sealed record DocumentSnapshot(
     int WarehouseId,
     DateOnly DocDate,
     WriteOffReason Reason,
-    IReadOnlyList<DocumentLineSnapshot> Lines);
+    IReadOnlyList<DocumentLineSnapshot> Lines,
+    int? WarehouseToId = null,
+    ReceiptKind ReceiptKind = ReceiptKind.Regular,
+    DateOnly? ExpectedDeliveryDate = null);
 
 /// <summary>Снимок строки документа (объединяет особенности строк всех типов).</summary>
 public sealed record DocumentLineSnapshot(
@@ -57,7 +60,8 @@ public sealed record NewLotPlan(
     decimal UnitCost,
     decimal InitialQuantity,
     int? ReceiptLineId,
-    int? CapitalizationLineId);
+    int? CapitalizationLineId,
+    int? TransferLineId = null);
 
 /// <summary>План разбивки расходного движения по партии.</summary>
 public sealed record ConsumptionPlan(int LotId, decimal Quantity, decimal UnitCost, decimal Amount);
@@ -84,8 +88,21 @@ public sealed record LinePostPlan(
     decimal? Price,
     decimal Amount);
 
+/// <summary>План создания строки регистра товаров в пути.</summary>
+public sealed record NewTransitItemPlan(
+    int ReceiptLineId,
+    int ProductId,
+    int WarehouseId,
+    DateOnly DocDate,
+    DateOnly ExpectedDeliveryDate,
+    decimal Quantity,
+    int UnitId,
+    decimal Price,
+    decimal Amount);
+
 /// <summary>Полный план проведения документа.</summary>
 public sealed record PostingPlan(
     IReadOnlyList<NewLotPlan> NewLots,
     IReadOnlyList<MovementPlan> Movements,
-    IReadOnlyList<LinePostPlan> Lines);
+    IReadOnlyList<LinePostPlan> Lines,
+    IReadOnlyList<NewTransitItemPlan>? NewTransitItems = null);

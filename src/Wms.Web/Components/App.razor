@@ -11,6 +11,15 @@
 </head>
 <body>
     <Routes @rendermode="InteractiveServer" />
+    <script src="drawer.js"></script>
     <script src="_framework/blazor.web.js"></script>
+    <script>
+        document.addEventListener('keydown', function (e) {
+            if (e.key === 'Escape') {
+                var closeButton = document.querySelector('.transit-drawer.open .drawer-close');
+                if (closeButton) closeButton.click();
+            }
+        });
+    </script>
 </body>
 </html>

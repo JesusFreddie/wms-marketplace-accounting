@@ -8,6 +8,21 @@ public enum WarehouseKind
     Transit = 3
 }
 
+/// <summary>Тип прихода товара: обычный увеличивает остаток, «в пути» — отдельный регистр.</summary>
+public enum ReceiptKind
+{
+    Regular = 0,
+    InTransit = 1
+}
+
+/// <summary>Статус строки регистра товаров в пути.</summary>
+public enum TransitStatus
+{
+    InTransit = 0,
+    Arrived = 1,
+    Cancelled = 2
+}
+
 /// <summary>Статус документа. Сторнирование не меняет статус, а фиксируется в ReversedAt.</summary>
 public enum DocumentStatus
 {
@@ -22,7 +37,8 @@ public enum DocumentType
     Sale = 2,
     Issue = 3,
     Capitalization = 4,
-    WriteOff = 5
+    WriteOff = 5,
+    Transfer = 6
 }
 
 /// <summary>Маркетплейс.</summary>
@@ -31,6 +47,21 @@ public enum Marketplace
     Ozon = 1,
     Wildberries = 2,
     Other = 3
+}
+
+/// <summary>Источник записи затраты.</summary>
+public enum ExpenseSource
+{
+    Manual = 1,
+    SaleForm = 2,
+    Import = 3
+}
+
+/// <summary>Статус записи затраты. Черновик не влияет на отчёты.</summary>
+public enum ExpenseStatus
+{
+    Draft = 0,
+    Posted = 1
 }
 
 /// <summary>Причина списания.</summary>
@@ -53,6 +84,21 @@ public static class EnumLabels
         _ => value.ToString()
     };
 
+    public static string ToTitle(this ReceiptKind value) => value switch
+    {
+        ReceiptKind.Regular => "Обычный",
+        ReceiptKind.InTransit => "В пути",
+        _ => value.ToString()
+    };
+
+    public static string ToTitle(this TransitStatus value) => value switch
+    {
+        TransitStatus.InTransit => "В пути",
+        TransitStatus.Arrived => "Прибыл",
+        TransitStatus.Cancelled => "Отменён",
+        _ => value.ToString()
+    };
+
     public static string ToTitle(this DocumentStatus value) => value switch
     {
         DocumentStatus.Draft => "Черновик",
@@ -67,6 +113,7 @@ public static class EnumLabels
         DocumentType.Issue => "Расход",
         DocumentType.Capitalization => "Оприходывание",
         DocumentType.WriteOff => "Списание",
+        DocumentType.Transfer => "Перемещение",
         _ => value.ToString()
     };
 
@@ -77,6 +124,7 @@ public static class EnumLabels
         DocumentType.Issue => "Расходы",
         DocumentType.Capitalization => "Оприходования",
         DocumentType.WriteOff => "Списания",
+        DocumentType.Transfer => "Перемещения",
         _ => value.ToString()
     };
 
@@ -98,6 +146,21 @@ public static class EnumLabels
         _ => value.ToString()
     };
 
+    public static string ToTitle(this ExpenseSource value) => value switch
+    {
+        ExpenseSource.Manual => "Вручную",
+        ExpenseSource.SaleForm => "Форма реализации",
+        ExpenseSource.Import => "Импорт",
+        _ => value.ToString()
+    };
+
+    public static string ToTitle(this ExpenseStatus value) => value switch
+    {
+        ExpenseStatus.Draft => "Черновик",
+        ExpenseStatus.Posted => "Проведена",
+        _ => value.ToString()
+    };
+
     public static string Prefix(this DocumentType value) => value switch
     {
         DocumentType.Receipt => "REC",
@@ -105,6 +168,7 @@ public static class EnumLabels
         DocumentType.Issue => "ISS",
         DocumentType.Capitalization => "CAP",
         DocumentType.WriteOff => "WO",
+        DocumentType.Transfer => "TRF",
         _ => "DOC"
     };
 
@@ -112,9 +176,10 @@ public static class EnumLabels
     {
         DocumentType.Receipt => "Поступление товара от поставщика. Каждая строка создаёт новую партию по цене строки.",
         DocumentType.Sale => "Продажа с выручкой. Себестоимость списывается по FIFO из партий склада.",
-        DocumentType.Issue => "Выбытие без выручки: перемещение, выдача, отгрузка без факта продажи.",
+        DocumentType.Issue => "Выбытие без выручки: выдача, отгрузка без факта продажи.",
         DocumentType.Capitalization => "Прочее поступление: излишки, возвраты. Создаёт партию или возвращает количество в исходную партию.",
         DocumentType.WriteOff => "Недостача, бой, брак, порча, хознужды. Стоимость определяется по FIFO.",
+        DocumentType.Transfer => "Перемещение между складами: списание с источника по FIFO и создание партии на получателе по той же себестоимости.",
         _ => string.Empty
     };
 }

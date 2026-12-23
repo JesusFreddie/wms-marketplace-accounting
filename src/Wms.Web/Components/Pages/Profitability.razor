@@ -1,0 +1,272 @@
+@page "/profitability"
+@inject ReportService Reports
+@inject CatalogService Catalog
+
+<PageTitle>Прибыльность по товарам · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <a class="back-link" href="/">← К дашборду</a>
+        <h1>Прибыльность по товарам</h1>
+        <p class="muted">Выручка, себестоимость по FIFO, прямые затраты и распределённые косвенные по каждому товару. Распределение косвенных — только аналитический разрез и не меняет итог прибыли периода.</p>
+    </div>
+</div>
+
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group">
+            <span class="filter-label">Период</span>
+            <div class="date-range">
+                <DateField @bind-Value="_from" />
+                <span class="dash">—</span>
+                <DateField @bind-Value="_to" />
+            </div>
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Склад</label>
+            <select class="input" value="@(_warehouseId?.ToString() ?? string.Empty)" @onchange="OnWarehouseChanged">
+                <option value="">Все склады</option>
+                @foreach (var w in _warehouses)
+                {
+                    <option value="@w.Id">@w.Name</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Площадка</label>
+            <select class="input" @bind="_marketplaceFilter">
+                <option value="all">Все площадки</option>
+                <option value="Ozon">Ozon</option>
+                <option value="Wildberries">Wildberries</option>
+                <option value="Other">Другая площадка</option>
+                <option value="None">Без площадки</option>
+            </select>
+        </div>
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Поиск товара</label>
+            <input class="input" type="search" placeholder="SKU, наименование, штрихкод…" @bind="_search" @bind:event="oninput" />
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Сортировка</label>
+            <select class="input" @bind="_sort">
+                <option value="@ProductProfitabilitySort.ProfitAfterDirectDesc">Прибыль после прямых ↓</option>
+                <option value="@ProductProfitabilitySort.RevenueDesc">Выручка ↓</option>
+                <option value="@ProductProfitabilitySort.GrossProfitDesc">Валовая прибыль ↓</option>
+                <option value="@ProductProfitabilitySort.MarginDesc">Маржа ↓</option>
+            </select>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-ghost" @onclick="ResetFiltersAsync">Сбросить</button>
+            <button type="button" class="btn btn-primary" @onclick="() => ReloadAsync(0)">Показать</button>
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_result is not null)
+{
+    var r = _result;
+    <div class="mini-stats transit-totals" style="margin-bottom:16px">
+        <div class="mini-stat">
+            <span>Выручка</span>
+            <strong>@Fmt.Money(r.TotalRevenue)</strong>
+        </div>
+        <div class="mini-stat">
+            <span>Валовая прибыль</span>
+            <strong>@Fmt.Money(r.TotalGrossProfit)</strong>
+        </div>
+        <div class="mini-stat">
+            <span>Прямые затраты</span>
+            <strong>@Fmt.Money(r.TotalDirectExpenses)</strong>
+        </div>
+        <div class="mini-stat">
+            <span>Прибыль после прямых</span>
+            <strong class="@(r.TotalProfitAfterDirect < 0 ? "neg" : string.Empty)">@Fmt.Money(r.TotalProfitAfterDirect)</strong>
+        </div>
+        <div class="mini-stat">
+            <span>Косвенные за период / распределено</span>
+            <strong>@Fmt.Money(r.TotalIndirectExpenses) / @Fmt.Money(r.TotalAllocatedIndirect)</strong>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>Товары</h2>
+                <p class="muted">Найдено: @r.TotalCount · показано: @r.Rows.Count. Строки с отрицательной маржой выделены.</p>
+            </div>
+        </div>
+
+        @if (r.Rows.Count == 0)
+        {
+            <div class="empty-state">Нет товаров с показателями за выбранный период.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Товар</th>
+                            <th>Ед.</th>
+                            <th class="num">Продано, кол-во</th>
+                            <th class="num">Выручка</th>
+                            <th class="num">Себестоимость</th>
+                            <th class="num">Валовая прибыль</th>
+                            <th class="num">Валовая маржа, %</th>
+                            <th class="num">Прямые затраты</th>
+                            <th class="num">Прибыль после прямых</th>
+                            <th class="num">Распределённые косвенные</th>
+                            <th class="num">Прибыль с распределёнными</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in r.Rows)
+                        {
+                            <tr class="@(row.IsNegativeMargin ? "row-negative" : string.Empty)">
+                                <td>
+                                    <div class="cell-title">@row.Name</div>
+                                    <div class="cell-sub">@row.Sku</div>
+                                </td>
+                                <td>@row.UnitShortName</td>
+                                <td class="num nowrap">@Fmt.Qty(row.QuantitySold) @row.UnitShortName</td>
+                                <td class="num nowrap">@Fmt.Money(row.Revenue)</td>
+                                <td class="num nowrap">@Fmt.Money(row.Cost)</td>
+                                <td class="num nowrap @(row.GrossProfit < 0 ? "neg" : string.Empty)">@Fmt.Money(row.GrossProfit)</td>
+                                <td class="num nowrap">@Fmt.PercentOrDash(row.GrossMarginPercent)</td>
+                                <td class="num nowrap">@Fmt.Money(row.DirectExpenses)</td>
+                                <td class="num nowrap @(row.ProfitAfterDirect < 0 ? "neg" : string.Empty)">@Fmt.Money(row.ProfitAfterDirect)</td>
+                                <td class="num nowrap">
+                                    @if (row.HasAllocatedIndirect)
+                                    {
+                                        <span class="badge badge-draft">распределено</span>
+                                        <div>@Fmt.Money(row.AllocatedIndirect)</div>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">—</span>
+                                    }
+                                </td>
+                                <td class="num nowrap @(row.ProfitWithAllocated < 0 ? "neg" : string.Empty)">
+                                    @Fmt.Money(row.ProfitWithAllocated)
+                                    @if (row.IsNegativeMargin)
+                                    {
+                                        <div><span class="badge badge-reversed">отрицательная маржа</span></div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="3">Итого</td>
+                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Revenue))</td>
+                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Cost))</td>
+                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.GrossProfit))</td>
+                            <td class="num">—</td>
+                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.DirectExpenses))</td>
+                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.ProfitAfterDirect))</td>
+                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.AllocatedIndirect))</td>
+                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.ProfitWithAllocated))</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div class="table-summary">
+                <span>Страница: <strong>@_page</strong> из @TotalPages</span>
+                <span>Найдено товаров: <strong>@r.TotalCount</strong></span>
+                <div class="badge-row" style="margin:0;justify-content:flex-end">
+                    <button type="button" class="btn btn-sm btn-ghost" disabled="@(_page <= 1)" @onclick="() => GoPageAsync(-1)">← Назад</button>
+                    <button type="button" class="btn btn-sm btn-ghost" disabled="@(!r.HasMore)" @onclick="() => GoPageAsync(1)">Вперёд →</button>
+                </div>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    private const int PageSize = 50;
+
+    private DateOnly _from = new(DateOnly.FromDateTime(DateTime.Today).Year, DateOnly.FromDateTime(DateTime.Today).Month, 1);
+    private DateOnly _to = DateOnly.FromDateTime(DateTime.Today);
+    private int? _warehouseId;
+    private string _marketplaceFilter = "all";
+    private string _search = string.Empty;
+    private ProductProfitabilitySort _sort = ProductProfitabilitySort.ProfitAfterDirectDesc;
+    private int _page = 1;
+    private List<Warehouse> _warehouses = new();
+    private ProductProfitabilityResult? _result;
+    private string? _error;
+
+    private int TotalPages => _result is null ? 1 : Math.Max(1, (int)Math.Ceiling(_result.TotalCount / (double)PageSize));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+        await ReloadAsync(0);
+    }
+
+    private List<Marketplace?>? SelectedMarketplaces()
+    {
+        if (_marketplaceFilter == "all") return null;
+        if (_marketplaceFilter == "None") return new List<Marketplace?> { null };
+        return Enum.TryParse<Marketplace>(_marketplaceFilter, out var mp)
+            ? new List<Marketplace?> { mp }
+            : null;
+    }
+
+    private async Task ReloadAsync(int skip)
+    {
+        _error = null;
+        try
+        {
+            var result = await Reports.GetProductProfitabilityAsync(new ProductProfitabilityQuery
+            {
+                From = _from,
+                To = _to,
+                WarehouseId = _warehouseId,
+                Marketplaces = SelectedMarketplaces() ?? new List<Marketplace?>(),
+                Text = _search,
+                IncludeInactive = true,
+                Sort = _sort,
+                Skip = skip,
+                Take = PageSize
+            });
+            _result = result;
+            _page = skip / PageSize + 1;
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _result = null;
+        }
+    }
+
+    private async Task GoPageAsync(int delta)
+    {
+        var next = Math.Max(0, _page - 1 + delta);
+        await ReloadAsync(next * PageSize);
+    }
+
+    private async Task OnWarehouseChanged(ChangeEventArgs e)
+    {
+        _warehouseId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await ReloadAsync(0);
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _from = new DateOnly(today.Year, today.Month, 1);
+        _to = today;
+        _warehouseId = null;
+        _marketplaceFilter = "all";
+        _search = string.Empty;
+        _sort = ProductProfitabilitySort.ProfitAfterDirectDesc;
+        await ReloadAsync(0);
+    }
+}

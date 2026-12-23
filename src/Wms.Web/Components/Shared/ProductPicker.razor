@@ -1,0 +1,607 @@
+@* Панель выбора товара с серверным поиском, фильтрами и постраничной подгрузкой. *@
+@implements IDisposable
+@inject ProductPickerService PickerService
+@inject IProductSearchService SearchService
+@inject CatalogService Catalog
+@inject IJSRuntime JS
+
+<Drawer IsOpen="_isOpen"
+        Title="Выбор товара"
+        Subtitle="@($"Найдено: {_totalCount}")"
+        CssClass="drawer-picker"
+        OnClose="OnCloseRequested">
+    <ChildContent>
+        <div class="picker-body">
+            <div class="picker-search">
+                <Icon Name="search" Class="picker-search-icon" />
+                <input data-picker-search
+                       class="input picker-search-input"
+                       type="search"
+                       placeholder="SKU, наименование, штрихкод или артикул площадки"
+                       aria-label="Поиск товара"
+                       autocomplete="off"
+                       value="@_text"
+                       @oninput="OnSearchInput"
+                       @onkeydown="OnKeyboard" />
+                @if (!string.IsNullOrEmpty(_text))
+                {
+                    <button type="button" class="picker-search-clear" aria-label="Очистить поиск" title="Очистить поиск" @onclick="ClearSearchAsync">✕</button>
+                }
+            </div>
+
+            <div class="picker-filters">
+                <label class="picker-filter">
+                    <span class="picker-filter-label">Склад</span>
+                    <select class="input picker-select" value="@(_warehouseId?.ToString() ?? string.Empty)" @onchange="OnWarehouseChanged">
+                        <option value="">Все склады</option>
+                        @foreach (var w in _warehouses)
+                        {
+                            <option value="@w.Id">@w.Name</option>
+                        }
+                    </select>
+                </label>
+                <label class="picker-filter picker-filter-check">
+                    <input type="checkbox" checked="@_onlyInStock" @onchange="OnOnlyInStockChanged" />
+                    <span>Только в наличии</span>
+                </label>
+                <label class="picker-filter picker-filter-check">
+                    <input type="checkbox" checked="@_includeInactive" @onchange="OnIncludeInactiveChanged" />
+                    <span>Показать архивные</span>
+                </label>
+                <label class="picker-filter">
+                    <span class="picker-filter-label">Единица</span>
+                    <select class="input picker-select" value="@(_unitId?.ToString() ?? string.Empty)" @onchange="OnUnitChanged">
+                        <option value="">Все единицы</option>
+                        @foreach (var u in _units)
+                        {
+                            <option value="@u.Id">@u.Name (@u.ShortName)</option>
+                        }
+                    </select>
+                </label>
+                <label class="picker-filter">
+                    <span class="picker-filter-label">Площадка</span>
+                    <select class="input picker-select" value="@(_marketplace?.ToString() ?? string.Empty)" @onchange="OnMarketplaceChanged">
+                        <option value="">Все площадки</option>
+                        @foreach (var mp in Enum.GetValues<Marketplace>())
+                        {
+                            <option value="@mp">@mp.ToTitle()</option>
+                        }
+                    </select>
+                </label>
+                @if (HasActiveFilters)
+                {
+                    <button type="button" class="btn btn-sm btn-ghost picker-reset-filters" @onclick="ResetFiltersAsync">
+                        Сбросить фильтры
+                    </button>
+                }
+            </div>
+
+            <div class="picker-results" tabindex="0" data-picker-keyboard @onkeydown="OnKeyboard">
+                @if (!string.IsNullOrEmpty(_error))
+                {
+                    <div class="picker-error">
+                        <p>Не удалось получить список товаров</p>
+                        <button type="button" class="btn btn-sm btn-ghost" @onclick="() => SearchAsync(reset: true)">Повторить</button>
+                    </div>
+                }
+                else if (_loading && _items.Count == 0)
+                {
+                    <div class="picker-loading" aria-live="polite">
+                        <span>Ищу…</span>
+                        @for (var i = 0; i < 6; i++)
+                        {
+                            <div class="picker-skeleton-row"></div>
+                        }
+                    </div>
+                }
+                else if (_items.Count == 0)
+                {
+                    <div class="picker-empty">
+                        <p>Ничего не найдено. Попробуйте изменить запрос или сбросить фильтры</p>
+                        <button type="button" class="btn btn-sm btn-ghost" @onclick="ResetAllAsync">Сбросить поиск и фильтры</button>
+                    </div>
+                }
+                else
+                {
+                    <table class="picker-table">
+                        <colgroup>
+                            @if (_request.Mode == ProductPickerMode.Multiple)
+                            {
+                                <col style="width: 38px" />
+                            }
+                            <col />
+                            <col style="width: 58px" />
+                            <col style="width: 86px" />
+                            <col style="width: 120px" />
+                            <col style="width: 158px" />
+                            <col style="width: 140px" />
+                        </colgroup>
+                        <thead>
+                            <tr>
+                                @if (_request.Mode == ProductPickerMode.Multiple)
+                                {
+                                    <th class="picker-check-cell"></th>
+                                }
+                                <th>Товар</th>
+                                <th>Ед.</th>
+                                <th class="num">Остаток</th>
+                                <th class="num">Последняя цена</th>
+                                <th>Площадки</th>
+                                <th>Статус</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @for (var i = 0; i < _items.Count; i++)
+                            {
+                                var index = i;
+                                var item = _items[i];
+                                var existing = _existingIds.Contains(item.ProductId);
+                                var selected = IsSelected(item);
+                                <tr id="@RowElementId(item.ProductId)"
+                                    class="picker-row @(index == _activeIndex ? "active" : string.Empty) @(existing ? "existing" : string.Empty) @(selected ? "selected" : string.Empty)"
+                                    @onclick="() => OnRowClick(item)">
+                                    @if (_request.Mode == ProductPickerMode.Multiple)
+                                    {
+                                        <td class="picker-check-cell">
+                                            <input type="checkbox"
+                                                   checked="@selected"
+                                                   disabled="@existing"
+                                                   aria-label="Выбрать @item.Sku"
+                                                   @onchange="e => OnCheckboxChanged(item, e)"
+                                                   @onclick:stopPropagation="true" />
+                                        </td>
+                                    }
+                                    <td>
+                                        <div class="picker-product-name">@item.Name</div>
+                                        <div class="picker-product-sku">
+                                            @item.Sku
+                                            @if (!string.IsNullOrEmpty(item.Barcode))
+                                            {
+                                                <span class="muted"> · @item.Barcode</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (!string.IsNullOrEmpty(item.UnitShortName))
+                                        {
+                                            <span class="unit-badge">@item.UnitShortName</span>
+                                        }
+                                    </td>
+                                    <td class="num">@(item.StockAtWarehouse is decimal stock ? Fmt.Qty(stock) : "—")</td>
+                                    <td class="num">
+                                        @if (item.LastPurchasePrice is decimal price)
+                                        {
+                                            @Fmt.Money(price)
+                                        }
+                                        else
+                                        {
+                                            <span class="muted">—</span>
+                                        }
+                                    </td>
+                                    <td class="picker-mp-cell">
+                                        @if (item.MarketplaceSkus.Count == 0)
+                                        {
+                                            <span class="muted">—</span>
+                                        }
+                                        else
+                                        {
+                                            @foreach (var mp in item.MarketplaceSkus)
+                                            {
+                                                <span class="picker-mp-badge">@mp</span>
+                                            }
+                                        }
+                                    </td>
+                                    <td class="nowrap">
+                                        @if (item.IsActive)
+                                        {
+                                            <span class="badge badge-posted">Активен</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-draft">Архив</span>
+                                        }
+                                        @if (existing)
+                                        {
+                                            <span class="badge badge-draft picker-existing-badge">уже в документе</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    @if (_hasMore)
+                    {
+                        <div class="picker-more">
+                            <button type="button" class="btn btn-sm btn-ghost" disabled="@_loadingMore" @onclick="LoadMoreAsync">
+                                @(_loadingMore ? "Загрузка…" : "Показать ещё")
+                            </button>
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    </ChildContent>
+
+    <Footer>
+        @if (_request.Mode == ProductPickerMode.Multiple)
+        {
+            <div class="drawer-foot-info">
+                <span class="picker-selected-count">Выбрано: <strong>@_selected.Count</strong></span>
+                <span class="hint">Товары с пометкой «уже в документе» недоступны для повторного выбора</span>
+            </div>
+            <div class="drawer-foot-actions">
+                <button type="button" class="btn btn-primary" disabled="@(_selected.Count == 0)" @onclick="ConfirmSelection">
+                    Добавить выбранные (@_selected.Count)
+                </button>
+            </div>
+        }
+        else
+        {
+            <div class="drawer-foot-info">
+                <span class="hint">Кликните по строке или используйте ↑ ↓ и Enter. Поиск: /</span>
+            </div>
+        }
+    </Footer>
+</Drawer>
+
+@code {
+    private const int PageSize = 50;
+
+    private bool _isOpen;
+    private ProductPickerRequest _request = new(ProductPickerMode.Single, null, Array.Empty<int>());
+    private readonly HashSet<int> _existingIds = new();
+    private readonly List<ProductSearchItem> _selected = new();
+
+    private List<Warehouse> _warehouses = new();
+    private List<Unit> _units = new();
+    private bool _metadataLoaded;
+
+    private string _text = string.Empty;
+    private int? _warehouseId;
+    private int? _defaultWarehouseId;
+    private bool _onlyInStock;
+    private bool _includeInactive;
+    private int? _unitId;
+    private Marketplace? _marketplace;
+
+    private List<ProductSearchItem> _items = new();
+    private int _totalCount;
+    private bool _hasMore;
+    private int _nextSkip;
+    private bool _loading;
+    private bool _loadingMore;
+    private string? _error;
+    private int _activeIndex = -1;
+    private int _serial;
+
+    private CancellationTokenSource? _debounceCts;
+    private readonly string _uid = Guid.NewGuid().ToString("N")[..8];
+
+    private bool HasActiveFilters =>
+        _onlyInStock || _includeInactive || _unitId is not null || _marketplace is not null ||
+        _warehouseId != _defaultWarehouseId;
+
+    protected override void OnInitialized()
+    {
+        PickerService.OpenRequested += OnOpenRequested;
+    }
+
+    private async Task OnOpenRequested(ProductPickerRequest request)
+    {
+        await InvokeAsync(async () =>
+        {
+            _request = request;
+            _existingIds.Clear();
+            foreach (var id in request.ExistingProductIds)
+                _existingIds.Add(id);
+
+            _isOpen = true;
+            _text = string.Empty;
+            _warehouseId = request.WarehouseId;
+            _defaultWarehouseId = request.WarehouseId;
+            _onlyInStock = false;
+            _includeInactive = false;
+            _unitId = null;
+            _marketplace = null;
+            _selected.Clear();
+            _items = new();
+            _totalCount = 0;
+            _hasMore = false;
+            _nextSkip = 0;
+            _error = null;
+            _activeIndex = -1;
+            _serial++;
+
+            try
+            {
+                if (!_metadataLoaded)
+                {
+                    _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+                    _units = (await Catalog.GetUnitsAsync()).OrderBy(u => u.Name).ToList();
+                    _metadataLoaded = true;
+                }
+            }
+            catch
+            {
+                // Ошибка загрузки справочников для фильтров не должна ломать саму панель поиска.
+            }
+
+            StateHasChanged();
+            await SearchAsync(reset: true);
+        });
+    }
+
+    private async Task SearchAsync(bool reset)
+    {
+        if (!_isOpen)
+            return;
+
+        var requestSerial = ++_serial;
+        if (reset)
+        {
+            _loading = true;
+            _error = null;
+            _activeIndex = -1;
+            _items = new();
+            _hasMore = false;
+            _nextSkip = 0;
+        }
+        else
+        {
+            _loadingMore = true;
+            _error = null;
+        }
+
+        await InvokeAsync(StateHasChanged);
+
+        var query = new ProductSearchQuery
+        {
+            Text = _text,
+            WarehouseId = _warehouseId,
+            OnlyInStock = _onlyInStock,
+            IncludeInactive = _includeInactive,
+            UnitId = _unitId,
+            Marketplace = _marketplace,
+            Sort = ProductSearchSort.Relevance,
+            Skip = reset ? 0 : _nextSkip,
+            Take = PageSize
+        };
+
+        try
+        {
+            var result = await SearchService.SearchAsync(query);
+            if (!_isOpen || requestSerial != _serial)
+                return;
+
+            if (reset)
+                _items = result.Items;
+            else
+                _items.AddRange(result.Items);
+
+            _totalCount = result.TotalCount;
+            _hasMore = result.HasMore;
+            _nextSkip = _items.Count;
+        }
+        catch
+        {
+            if (!_isOpen || requestSerial != _serial)
+                return;
+
+            _error = "Не удалось получить список товаров";
+            _items = new();
+            _totalCount = 0;
+            _hasMore = false;
+            _nextSkip = 0;
+        }
+        finally
+        {
+            if (requestSerial == _serial)
+            {
+                _loading = false;
+                _loadingMore = false;
+                await InvokeAsync(StateHasChanged);
+            }
+        }
+    }
+
+    private async Task OnSearchInput(ChangeEventArgs e)
+    {
+        _text = e.Value?.ToString() ?? string.Empty;
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+        var cts = new CancellationTokenSource();
+        _debounceCts = cts;
+        StateHasChanged();
+
+        try
+        {
+            await Task.Delay(280, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (!_isOpen || cts.IsCancellationRequested)
+            return;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task ClearSearchAsync()
+    {
+        _debounceCts?.Cancel();
+        _text = string.Empty;
+        StateHasChanged();
+        await SearchAsync(reset: true);
+    }
+
+    private async Task OnWarehouseChanged(ChangeEventArgs e)
+    {
+        _warehouseId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task OnOnlyInStockChanged(ChangeEventArgs e)
+    {
+        _onlyInStock = e.Value is bool value && value;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task OnIncludeInactiveChanged(ChangeEventArgs e)
+    {
+        _includeInactive = e.Value is bool value && value;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task OnUnitChanged(ChangeEventArgs e)
+    {
+        _unitId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task OnMarketplaceChanged(ChangeEventArgs e)
+    {
+        _marketplace = Enum.TryParse<Marketplace>(e.Value?.ToString(), out var marketplace) ? marketplace : null;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        _warehouseId = _defaultWarehouseId;
+        _onlyInStock = false;
+        _includeInactive = false;
+        _unitId = null;
+        _marketplace = null;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task ResetAllAsync()
+    {
+        _debounceCts?.Cancel();
+        _text = string.Empty;
+        _warehouseId = _defaultWarehouseId;
+        _onlyInStock = false;
+        _includeInactive = false;
+        _unitId = null;
+        _marketplace = null;
+        await SearchAsync(reset: true);
+    }
+
+    private async Task LoadMoreAsync()
+    {
+        if (!_hasMore || _loading || _loadingMore)
+            return;
+        await SearchAsync(reset: false);
+    }
+
+    private bool IsSelected(ProductSearchItem item) =>
+        _selected.Any(s => s.ProductId == item.ProductId);
+
+    private void OnRowClick(ProductSearchItem item)
+    {
+        if (_request.Mode == ProductPickerMode.Single)
+        {
+            CloseWith(new ProductPickerResult(new[] { item }));
+            return;
+        }
+
+        ToggleSelect(item);
+    }
+
+    private void OnCheckboxChanged(ProductSearchItem item, ChangeEventArgs e)
+    {
+        var wanted = e.Value is bool value && value;
+        if (wanted == IsSelected(item))
+            return;
+        ToggleSelect(item);
+    }
+
+    private void ToggleSelect(ProductSearchItem item)
+    {
+        if (_existingIds.Contains(item.ProductId))
+            return;
+
+        var index = _selected.FindIndex(s => s.ProductId == item.ProductId);
+        if (index >= 0)
+            _selected.RemoveAt(index);
+        else
+            _selected.Add(item);
+    }
+
+    private void ConfirmSelection()
+    {
+        if (_request.Mode != ProductPickerMode.Multiple || _selected.Count == 0)
+            return;
+
+        var items = _selected.Where(s => !_existingIds.Contains(s.ProductId)).ToList();
+        CloseWith(new ProductPickerResult(items));
+    }
+
+    private void CloseWith(ProductPickerResult? result)
+    {
+        _debounceCts?.Cancel();
+        _isOpen = false;
+        PickerService.Complete(result);
+    }
+
+    private void OnCloseRequested()
+    {
+        _debounceCts?.Cancel();
+        _isOpen = false;
+        PickerService.Complete(null);
+    }
+
+    private void OnKeyboard(KeyboardEventArgs e)
+    {
+        if (e.Key == "ArrowDown")
+        {
+            MoveActive(1);
+        }
+        else if (e.Key == "ArrowUp")
+        {
+            MoveActive(-1);
+        }
+        else if (e.Key == "Enter")
+        {
+            ActivateActive();
+        }
+    }
+
+    private void MoveActive(int delta)
+    {
+        if (_items.Count == 0)
+            return;
+
+        var next = _activeIndex < 0
+            ? (delta > 0 ? 0 : _items.Count - 1)
+            : Math.Clamp(_activeIndex + delta, 0, _items.Count - 1);
+
+        _activeIndex = next;
+        _ = JS.InvokeVoidAsync("wmsDrawer.scrollToElement", RowElementId(_items[next].ProductId));
+    }
+
+    private void ActivateActive()
+    {
+        if (_activeIndex < 0 || _activeIndex >= _items.Count)
+            return;
+
+        var item = _items[_activeIndex];
+        if (_request.Mode == ProductPickerMode.Single)
+        {
+            CloseWith(new ProductPickerResult(new[] { item }));
+        }
+        else
+        {
+            ToggleSelect(item);
+        }
+    }
+
+    private string RowElementId(int productId) => $"{_uid}-row-{productId}";
+
+    public void Dispose()
+    {
+        PickerService.OpenRequested -= OnOpenRequested;
+        _debounceCts?.Cancel();
+        _debounceCts?.Dispose();
+    }
+}

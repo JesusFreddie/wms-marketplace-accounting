@@ -1,0 +1,149 @@
+@* Иконка — инлайн-SVG из набора приложения. stroke-иконки 24×24. *@
+<svg class="@Class" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+    @switch (Name)
+    {
+        case "grid":
+            <rect x="3" y="3" width="7" height="7" rx="1.5" />
+            <rect x="14" y="3" width="7" height="7" rx="1.5" />
+            <rect x="3" y="14" width="7" height="7" rx="1.5" />
+            <rect x="14" y="14" width="7" height="7" rx="1.5" />
+            break;
+        case "box":
+            <path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z" />
+            <path d="M3 7l9 4.5L21 7" />
+            <path d="M12 11.5V21.5" />
+            break;
+        case "layers":
+            <path d="M12 2 2 7l10 5 10-5-10-5Z" />
+            <path d="m2 12 10 5 10-5" />
+            <path d="m2 17 10 5 10-5" />
+            break;
+        case "move":
+            <path d="M8 3 4 7l4 4" />
+            <path d="M4 7h16" />
+            <path d="m16 13 4 4-4 4" />
+            <path d="M20 17H4" />
+            break;
+        case "receipt":
+            <path d="M12 3v12" />
+            <path d="m7 11 5 5 5-5" />
+            <path d="M5 21h14" />
+            break;
+        case "sale":
+            <circle cx="9" cy="20" r="1.4" />
+            <circle cx="17" cy="20" r="1.4" />
+            <path d="M3 4h2l2.6 12.4A2 2 0 0 0 9.6 18H16a2 2 0 0 0 2-1.6L20 8H6" />
+            break;
+        case "writeoff":
+            <path d="M4 7h16" />
+            <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+            <path d="m6 7 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
+            <path d="M10 11v6M14 11v6" />
+            break;
+        case "cap":
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 8v8M8 12h8" />
+            break;
+        case "issue":
+            <path d="M7 17 17 7" />
+            <path d="M9 7h8v8" />
+            break;
+        case "tag":
+            <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z" />
+            <circle cx="7.5" cy="7.5" r="1" />
+            break;
+        case "warehouse":
+            <path d="M3 21h18" />
+            <path d="M5 21V8l7-4 7 4v13" />
+            <path d="M9 21v-6h6v6" />
+            break;
+        case "scale":
+            <rect x="3" y="9" width="18" height="6" rx="1" />
+            <path d="M7 9v2.5M11 9v2.5M15 9v2.5M19 9v2.5" />
+            break;
+        case "link":
+            <path d="M9 15 15 9" />
+            <path d="M11 5 9.5 3.5a4 4 0 0 0-5.7 5.7L5.5 11" />
+            <path d="M13 19l1.5 1.5a4 4 0 0 0 5.7-5.7L18.5 13" />
+            break;
+        case "search":
+            <circle cx="11" cy="11" r="7" />
+            <path d="m20 20-3.5-3.5" />
+            break;
+        case "bell":
+            <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9" />
+            <path d="M13.7 21a2 2 0 0 1-3.4 0" />
+            break;
+        case "calendar":
+            <rect x="3" y="5" width="18" height="16" rx="2" />
+            <path d="M3 10h18M8 3v4M16 3v4" />
+            break;
+        case "plus":
+            <path d="M12 5v14M5 12h14" />
+            break;
+        case "trash":
+            <path d="M4 7h16" />
+            <path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+            <path d="m6 7 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" />
+            <path d="M10 11v6M14 11v6" />
+            break;
+        case "x":
+            <path d="m6 6 12 12M18 6 6 18" />
+            break;
+        case "download":
+            <path d="M12 3v12" />
+            <path d="m7 11 5 5 5-5" />
+            <path d="M5 21h14" />
+            break;
+        case "info":
+            <circle cx="12" cy="12" r="9" />
+            <path d="M12 11v5" />
+            <path d="M12 8h.01" />
+            break;
+        case "db":
+            <ellipse cx="12" cy="5" rx="8" ry="3" />
+            <path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5" />
+            <path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3" />
+            break;
+        case "arrow-right":
+            <path d="M5 12h14" />
+            <path d="m13 6 6 6-6 6" />
+            break;
+        case "up":
+            <path d="M12 19V5" />
+            <path d="m6 11 6-6 6 6" />
+            break;
+        case "down":
+            <path d="M12 5v14" />
+            <path d="m6 13 6 6 6-6" />
+            break;
+        case "truck":
+            <path d="M3 6h11v10H3z" />
+            <path d="M14 9h4l3 3v4h-7" />
+            <circle cx="7" cy="18" r="2" />
+            <circle cx="17" cy="18" r="2" />
+            break;
+        case "boxmark":
+            <path d="M12 3 21 8v8l-9 5-9-5V8l9-5Z" />
+            <path d="m8 12 3 3 5-5" />
+            break;
+        case "wallet":
+            <path d="M3 7a2 2 0 0 1 2-2h13v4" />
+            <path d="M3 7v10a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7a1 1 0 0 0-1-1H5" />
+            <circle cx="16" cy="14" r="1" />
+            break;
+        case "profit":
+            <path d="M4 19V5" />
+            <path d="M4 19h16" />
+            <path d="m7 15 4-4 3 3 5-6" />
+            break;
+        default:
+            <circle cx="12" cy="12" r="9" />
+            break;
+    }
+</svg>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = string.Empty;
+    [Parameter] public string? Class { get; set; }
+}

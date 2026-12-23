@@ -1,0 +1,566 @@
+@page "/expenses"
+@inject ExpenseService ExpenseSvc
+@inject CatalogService Catalog
+@inject DocumentQueryService DocQueries
+@inject NavigationManager Nav
+
+<PageTitle>Затраты · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Затраты</h1>
+        <p class="muted">Денежные затраты: комиссия, логистика, реклама, хранение и прочее. Это не «Расход товара»: себестоимость считается по FIFO отдельно.</p>
+    </div>
+    <div class="page-actions">
+        <button type="button" class="btn btn-primary" @onclick="OpenDrawer">＋ Добавить затрату</button>
+    </div>
+</div>
+
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group">
+            <span class="filter-label">Период</span>
+            <div class="date-range">
+                <DateField @bind-Value="_from" />
+                <span class="dash">—</span>
+                <DateField @bind-Value="_to" />
+            </div>
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Площадка</label>
+            <select class="input" @bind="_marketplaceFilter">
+                <option value="all">Все площадки</option>
+                <option value="Ozon">Ozon</option>
+                <option value="Wildberries">Wildberries</option>
+                <option value="Other">Другая площадка</option>
+                <option value="None">Без площадки</option>
+            </select>
+        </div>
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Поиск по комментарию / номеру документа</label>
+            <input class="input" placeholder="Например, OZ-ADV-2026-01" @bind="_search" @bind:event="oninput" />
+        </div>
+        <div class="filter-group filter-check">
+            <label class="checkbox-line">
+                <input type="checkbox" @bind="_onlyPosted" />
+                <span>Только проведённые</span>
+            </label>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-ghost" @onclick="ResetFiltersAsync">Сбросить</button>
+            <button type="button" class="btn btn-primary" @onclick="ReloadAsync">Показать</button>
+        </div>
+    </div>
+    <div class="filter-row" style="margin-top:12px">
+        <div class="filter-group filter-grow">
+            <span class="filter-label">Виды затрат (можно несколько)</span>
+            <div class="badge-row" style="margin-top:2px">
+                @foreach (var kind in _kinds)
+                {
+                    <label class="checkbox-line" style="padding:4px 8px;border:1px solid var(--border);border-radius:8px">
+                        <input type="checkbox"
+                               checked="@_selectedKindIds.Contains(kind.Id)"
+                               @onchange="e => OnKindToggledAsync(kind.Id, e)" />
+                        <span>@kind.Name @(kind.IsVariable ? "· переменная" : "· косвенная")</span>
+                    </label>
+                }
+            </div>
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert alert-success">@_message</div>
+}
+
+@if (_result is not null)
+{
+    var r = _result;
+    var variableTotal = r.ByKind.Where(k => k.IsVariable).Sum(k => k.Amount);
+    var indirectTotal = r.ByKind.Where(k => !k.IsVariable).Sum(k => k.Amount);
+    <div class="mini-stats transit-totals" style="margin-bottom:16px">
+        <div class="mini-stat">
+            <span>Сумма за период</span>
+            <strong class="@(r.Total < 0 ? "neg" : string.Empty)">@Fmt.Money(r.Total)</strong>
+        </div>
+        <div class="mini-stat">
+            <span>Переменные затраты</span>
+            <strong>@Fmt.Money(variableTotal)</strong>
+        </div>
+        <div class="mini-stat">
+            <span>Косвенные затраты</span>
+            <strong>@Fmt.Money(indirectTotal)</strong>
+        </div>
+        <div class="mini-stat">
+            <span>Сторно</span>
+            <strong class="@(r.ReversalTotal < 0 ? "neg" : string.Empty)">@Fmt.Money(r.ReversalTotal)</strong>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>Записи затрат</h2>
+                <p class="muted">Проведённые записи входят в отчёты; черновики не влияют на прибыль. Исправление — только сторно и новая запись.</p>
+            </div>
+        </div>
+        @if (r.ByKind.Count > 0)
+        {
+            <div class="badge-row" style="margin-bottom:12px">
+                @foreach (var k in r.ByKind)
+                {
+                    <span class="badge @(k.IsVariable ? "badge-transit" : "badge-neutral")">
+                        @k.Name: @Fmt.Money(k.Amount)
+                    </span>
+                }
+            </div>
+        }
+
+        @if (_confirmReverseId is int confirmId)
+        {
+            var confirmRow = r.Rows.FirstOrDefault(x => x.Id == confirmId);
+            <div class="confirm-panel confirm-panel-warning">
+                <div>
+                    <strong>Сторнировать запись затраты №@confirmId?</strong>
+                    <div class="muted">Будет создана обратная запись с отрицательной суммой и ссылкой на исходную. Исходная запись не изменится.</div>
+                </div>
+                <div class="confirm-actions">
+                    <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _confirmReverseId = null">Отмена</button>
+                    <button type="button" class="btn btn-warning btn-sm" disabled="@_busy" @onclick="ReverseAsync">Подтвердить сторно</button>
+                </div>
+            </div>
+        }
+
+        @if (r.Rows.Count == 0)
+        {
+            <div class="empty-state">Записей затрат за выбранный период нет.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Вид затраты</th>
+                            <th>Площадка</th>
+                            <th>Товар / продажа</th>
+                            <th class="num">Сумма</th>
+                            <th>Статус</th>
+                            <th>Источник</th>
+                            <th>Комментарий / документ</th>
+                            <th>Действия</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in r.Rows)
+                        {
+                            <tr class="@(row.Id == HighlightEntryId ? "row-highlight" : string.Empty) @(row.IsReversal ? "row-reversal" : string.Empty)">
+                                <td class="nowrap">@Fmt.Date(row.ExpenseDate)</td>
+                                <td>
+                                    <div>@row.KindName</div>
+                                    <div class="cell-sub">@(row.IsVariable ? "переменная" : "косвенная")</div>
+                                </td>
+                                <td class="nowrap">@(row.Marketplace is Marketplace mp ? mp.ToTitle() : "Без площадки")</td>
+                                <td>
+                                    @if (row.SaleId is int saleId)
+                                    {
+                                        <a href="@($"/documents/Sale/{saleId}")">Продажа #@saleId</a>
+                                    }
+                                    else if (row.ProductId is int productId)
+                                    {
+                                        <a href="@($"/lots?productId={productId}&onlyAvailable=false")">@row.ProductSku · @row.ProductName</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">—</span>
+                                    }
+                                    @if (row.SaleLineId is int saleLineId)
+                                    {
+                                        <div class="cell-sub">строка #@saleLineId</div>
+                                    }
+                                    @if (row.WarehouseName is not null)
+                                    {
+                                        <div class="cell-sub">@row.WarehouseName</div>
+                                    }
+                                </td>
+                                <td class="num nowrap @(row.Amount < 0 ? "neg" : string.Empty)">@Fmt.Money(row.Amount)</td>
+                                <td class="nowrap">
+                                    @if (row.IsReversal)
+                                    {
+                                        <span class="badge badge-reversed">Сторно</span>
+                                    }
+                                    else if (row.IsReversed)
+                                    {
+                                        <span class="badge badge-reversed">Сторнирована</span>
+                                    }
+                                    else if (row.Status == ExpenseStatus.Draft)
+                                    {
+                                        <span class="badge badge-draft">Черновик</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-posted">Проведена</span>
+                                    }
+                                    @if (row.ReversalOfEntryId is int revOf)
+                                    {
+                                        <div class="cell-sub">к записи #@revOf</div>
+                                    }
+                                </td>
+                                <td class="nowrap">@row.Source.ToTitle()</td>
+                                <td>
+                                    @if (!string.IsNullOrWhiteSpace(row.DocumentNumber))
+                                    {
+                                        <div>@row.DocumentNumber</div>
+                                    }
+                                    @if (!string.IsNullOrWhiteSpace(row.Comment))
+                                    {
+                                        <div class="cell-sub">@row.Comment</div>
+                                    }
+                                </td>
+                                <td class="nowrap">
+                                    <div class="badge-row" style="margin-top:0">
+                                        @if (row.SaleId is int saleLinkId)
+                                        {
+                                            <a class="btn btn-sm btn-ghost" href="@($"/documents/Sale/{saleLinkId}")">Открыть продажу</a>
+                                        }
+                                        @if (row.Status == ExpenseStatus.Draft && !row.IsReversal)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-primary" disabled="@_busy" @onclick="() => PostDraftAsync(row.Id)">Провести</button>
+                                        }
+                                        @if (row.Status == ExpenseStatus.Posted && !row.IsReversal && !row.IsReversed)
+                                        {
+                                            <button type="button" class="btn btn-sm btn-warning-ghost" disabled="@_busy" @onclick="() => _confirmReverseId = row.Id">Сторнировать</button>
+                                        }
+                                    </div>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="table-summary">
+                <span>Записей: <strong>@r.Rows.Count</strong></span>
+                <span>Проведённые: <strong>@Fmt.Money(r.Total)</strong></span>
+                <span>Сторно: <strong>@Fmt.Money(r.ReversalTotal)</strong></span>
+            </div>
+        }
+    </section>
+}
+
+<Drawer IsOpen="_drawerOpen" Title="Новая затрата" Subtitle="Проведение или черновик" OnClose="CloseDrawer">
+    <ChildContent>
+        @if (!string.IsNullOrEmpty(_drawerError))
+        {
+            <div class="alert alert-error">@_drawerError</div>
+        }
+        <div class="drawer-section">
+            <p class="drawer-section-title">Затрата</p>
+            <div class="drawer-grid">
+                <div class="field">
+                    <label for="exp-kind">Вид затраты</label>
+                    <select id="exp-kind" @bind="_drawerInput.ExpenseKindId">
+                        @foreach (var kind in _kinds)
+                        {
+                            <option value="@kind.Id">@kind.Name (@(kind.IsVariable ? "переменная" : "косвенная"))</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="exp-date">Дата</label>
+                    <DateField Id="exp-date" Class="input" @bind-Value="_drawerInput.ExpenseDate" />
+                </div>
+                <div class="field">
+                    <label for="exp-amount">Сумма, ₽</label>
+                    <input id="exp-amount" type="text" inputmode="decimal" placeholder="0,00" @bind="_drawerInput.Amount" />
+                </div>
+                <div class="field">
+                    <label for="exp-mp">Площадка</label>
+                    <select id="exp-mp" @bind="_drawerInput.Marketplace">
+                        <option value="">Без площадки</option>
+                        @foreach (var mp in Enum.GetValues<Marketplace>())
+                        {
+                            <option value="@mp">@mp.ToTitle()</option>
+                        }
+                    </select>
+                </div>
+                <div class="field full">
+                    <label for="exp-sale">Привязка к продаже (необязательно)</label>
+                    <select id="exp-sale" value="@(_drawerInput.SaleId?.ToString() ?? string.Empty)" @onchange="OnDrawerSaleChanged">
+                        <option value="">— нет —</option>
+                        @foreach (var sale in _sales)
+                        {
+                            <option value="@sale.Id">@sale.Number · @Fmt.Date(sale.DocDate) · @Fmt.Money(sale.TotalAmount)</option>
+                        }
+                    </select>
+                </div>
+                <div class="field full">
+                    <label for="exp-product">Привязка к товару (необязательно)</label>
+                    <select id="exp-product" value="@(_drawerInput.ProductId?.ToString() ?? string.Empty)" @onchange="OnDrawerProductChanged">
+                        <option value="">— нет —</option>
+                        @foreach (var product in _products)
+                        {
+                            <option value="@product.Id">@product.Sku · @product.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="field">
+                    <label for="exp-docnum">Номер документа / отчёта</label>
+                    <input id="exp-docnum" maxlength="64" placeholder="Необязательно" @bind="_drawerInput.DocumentNumber" />
+                </div>
+                <div class="field">
+                    <label for="exp-warehouse">Склад (необязательно)</label>
+                    <select id="exp-warehouse" value="@(_drawerInput.WarehouseId?.ToString() ?? string.Empty)" @onchange="OnDrawerWarehouseChanged">
+                        <option value="">— нет —</option>
+                        @foreach (var w in _warehouses)
+                        {
+                            <option value="@w.Id">@w.Name</option>
+                        }
+                    </select>
+                </div>
+                <div class="field full">
+                    <label for="exp-comment">Комментарий</label>
+                    <textarea id="exp-comment" rows="3" maxlength="1000" placeholder="Необязательно" @bind="_drawerInput.Comment"></textarea>
+                </div>
+            </div>
+        </div>
+    </ChildContent>
+    <Footer>
+        <div class="drawer-foot-info">
+            <span class="hint">Проведённая запись сразу попадёт в отчёты. Исправление — сторно.</span>
+        </div>
+        <div class="drawer-foot-actions">
+            <button type="button" class="btn btn-ghost" disabled="@_busy" @onclick="() => SaveDrawerAsync(false)">Черновик</button>
+            <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="() => SaveDrawerAsync(true)">Провести</button>
+        </div>
+    </Footer>
+</Drawer>
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "marketplace")] public string? MarketplaceQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "saleId")] public int? SaleIdQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "entry")] public int? EntryQuery { get; set; }
+
+    private int? HighlightEntryId => EntryQuery;
+
+    private DateOnly _from;
+    private DateOnly _to;
+    private string _marketplaceFilter = "all";
+    private string _search = string.Empty;
+    private bool _onlyPosted;
+    private readonly HashSet<int> _selectedKindIds = new();
+    private ExpenseListResult? _result;
+    private List<ExpenseKind> _kinds = new();
+    private List<Warehouse> _warehouses = new();
+    private List<Product> _products = new();
+    private List<DocumentSummary> _sales = new();
+
+    private string? _error;
+    private string? _message;
+    private bool _busy;
+    private int? _confirmReverseId;
+
+    private bool _drawerOpen;
+    private ExpenseInput _drawerInput = new();
+    private string? _drawerError;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _from = ParseIso(FromQuery) ?? new DateOnly(today.Year, today.Month, 1);
+        _to = ParseIso(ToQuery) ?? today;
+        if (_from > _to) (_from, _to) = (_to, _from);
+        _marketplaceFilter = MarketplaceQuery switch
+        {
+            "Ozon" => "Ozon",
+            "Wildberries" => "Wildberries",
+            "Other" => "Other",
+            "None" => "None",
+            _ => "all"
+        };
+
+        try
+        {
+            _kinds = await ExpenseSvc.GetKindsAsync();
+            _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            _products = (await Catalog.GetProductsAsync()).OrderBy(p => p.Sku).ToList();
+            _sales = (await DocQueries.GetListAsync(DocumentType.Sale))
+                .OrderByDescending(s => s.DocDate).ThenByDescending(s => s.Id).ToList();
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        _error = null;
+        _confirmReverseId = null;
+        try
+        {
+            var filter = new ExpenseFilter
+            {
+                From = _from,
+                To = _to,
+                KindIds = _selectedKindIds.ToList(),
+                OnlyPosted = _onlyPosted,
+                Search = _search,
+                SaleId = SaleIdQuery
+            };
+            if (_marketplaceFilter == "None")
+                filter.HasMarketplace = false;
+            else if (_marketplaceFilter != "all" && Enum.TryParse<Marketplace>(_marketplaceFilter, out var mp))
+                filter.Marketplace = mp;
+
+            _result = await ExpenseSvc.ListAsync(filter);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _result = null;
+        }
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _from = new DateOnly(today.Year, today.Month, 1);
+        _to = today;
+        _marketplaceFilter = "all";
+        _search = string.Empty;
+        _onlyPosted = false;
+        _selectedKindIds.Clear();
+        await ReloadAsync();
+    }
+
+    private void OnKindToggled(int kindId, ChangeEventArgs e)
+    {
+        if (e.Value is bool value && value)
+            _selectedKindIds.Add(kindId);
+        else
+            _selectedKindIds.Remove(kindId);
+    }
+
+    private async Task OnKindToggledAsync(int kindId, ChangeEventArgs e)
+    {
+        OnKindToggled(kindId, e);
+        await ReloadAsync();
+    }
+
+    private void OpenDrawer()
+    {
+        _drawerError = null;
+        var firstKind = _kinds.FirstOrDefault();
+        _drawerInput = new ExpenseInput
+        {
+            ExpenseKindId = firstKind?.Id ?? 0,
+            ExpenseDate = DateOnly.FromDateTime(DateTime.Today),
+            Amount = 0m,
+            Post = true
+        };
+        _drawerOpen = true;
+    }
+
+    private Task CloseDrawer()
+    {
+        _drawerOpen = false;
+        return Task.CompletedTask;
+    }
+
+    private void OnDrawerSaleChanged(ChangeEventArgs e) =>
+        _drawerInput.SaleId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+
+    private void OnDrawerProductChanged(ChangeEventArgs e) =>
+        _drawerInput.ProductId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+
+    private void OnDrawerWarehouseChanged(ChangeEventArgs e) =>
+        _drawerInput.WarehouseId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+
+    private async Task SaveDrawerAsync(bool post)
+    {
+        _busy = true;
+        _drawerError = null;
+        try
+        {
+            _drawerInput.Post = post;
+            var result = await ExpenseSvc.CreateAsync(_drawerInput);
+            if (!result.IsSuccess)
+            {
+                _drawerError = result.Error;
+                return;
+            }
+            _drawerOpen = false;
+            _message = post ? "Затрата проведена." : "Черновик затраты сохранён.";
+            await ReloadAsync();
+        }
+        catch (Exception ex)
+        {
+            _drawerError = ex.Message;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task PostDraftAsync(int id)
+    {
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await ExpenseSvc.PostDraftAsync(id);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+            _message = "Запись затраты проведена.";
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private async Task ReverseAsync()
+    {
+        if (_confirmReverseId is not int id) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var result = await ExpenseSvc.ReverseAsync(id);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                _confirmReverseId = null;
+                return;
+            }
+            _confirmReverseId = null;
+            _message = "Сторно затраты выполнено: создана связанная обратная запись.";
+            await ReloadAsync();
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+
+    private static DateOnly? ParseIso(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+}

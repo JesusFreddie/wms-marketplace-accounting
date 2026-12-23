@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Wms.Application.Abstractions;
+using Wms.Application.Models;
+using Wms.Application.Services;
 using Wms.Domain.Entities;
 using Wms.Domain.Enums;
 
@@ -38,28 +40,38 @@ public sealed class WmsUnitOfWork : IWmsUnitOfWork
         Warehouses = new WarehouseRepository(context);
         Products = new ProductRepository(context);
         MarketplaceSkus = new MarketplaceSkuRepository(context);
+        ProductSearch = new ProductSearchRepository(context);
         Receipts = new ReceiptRepository(context);
         Sales = new SaleRepository(context);
         Issues = new IssueRepository(context);
         Capitalizations = new CapitalizationRepository(context);
         WriteOffs = new WriteOffRepository(context);
+        Transfers = new TransferRepository(context);
         Movements = new StockMovementRepository(context);
         Lots = new LotRepository(context);
         LotConsumptions = new LotConsumptionRepository(context);
+        TransitItems = new TransitItemRepository(context);
+        ExpenseKinds = new ExpenseKindRepository(context);
+        Expenses = new ExpenseEntryRepository(context);
     }
 
     public IUnitRepository Units { get; }
     public IWarehouseRepository Warehouses { get; }
     public IProductRepository Products { get; }
     public IMarketplaceSkuRepository MarketplaceSkus { get; }
+    public IProductSearchRepository ProductSearch { get; }
     public IReceiptRepository Receipts { get; }
     public ISaleRepository Sales { get; }
     public IIssueRepository Issues { get; }
     public ICapitalizationRepository Capitalizations { get; }
     public IWriteOffRepository WriteOffs { get; }
+    public ITransferRepository Transfers { get; }
     public IStockMovementRepository Movements { get; }
     public ILotRepository Lots { get; }
     public ILotConsumptionRepository LotConsumptions { get; }
+    public ITransitItemRepository TransitItems { get; }
+    public IExpenseKindRepository ExpenseKinds { get; }
+    public IExpenseEntryRepository Expenses { get; }
 
     public Task<int> SaveChangesAsync(CancellationToken ct = default) => _context.SaveChangesAsync(ct);
 
@@ -162,6 +174,9 @@ internal sealed class ProductRepository : IProductRepository
     public Task<bool> IsSkuTakenAsync(string sku, int? excludeId, CancellationToken ct = default) =>
         _ctx.Products.AnyAsync(p => p.Sku == sku && (excludeId == null || p.Id != excludeId.Value), ct);
 
+    public Task<bool> IsBarcodeTakenAsync(string barcode, int? excludeId, CancellationToken ct = default) =>
+        _ctx.Products.AnyAsync(p => p.Barcode == barcode && (excludeId == null || p.Id != excludeId.Value), ct);
+
     public void Add(Product product) => _ctx.Products.Add(product);
 }
 
@@ -179,6 +194,12 @@ internal sealed class MarketplaceSkuRepository : IMarketplaceSkuRepository
     public Task<MarketplaceSku?> GetByIdAsync(int id, CancellationToken ct = default) =>
         _ctx.MarketplaceSkus.Include(m => m.Product).FirstOrDefaultAsync(m => m.Id == id, ct);
 
+    public Task<List<MarketplaceSku>> ListByProductAsync(int productId, CancellationToken ct = default) =>
+        _ctx.MarketplaceSkus.AsNoTracking()
+            .Where(m => m.ProductId == productId)
+            .OrderBy(m => m.Id)
+            .ToListAsync(ct);
+
     public Task<bool> IsExternalSkuTakenAsync(
         Marketplace marketplace, string externalSku, int? excludeId, CancellationToken ct = default) =>
         _ctx.MarketplaceSkus.AnyAsync(
@@ -186,6 +207,237 @@ internal sealed class MarketplaceSkuRepository : IMarketplaceSkuRepository
                  (excludeId == null || m.Id != excludeId.Value), ct);
 
     public void Add(MarketplaceSku item) => _ctx.MarketplaceSkus.Add(item);
+}
+
+internal sealed class ProductSearchRow
+{
+    public int ProductId { get; set; }
+    public string Sku { get; set; } = string.Empty;
+    public string Name { get; set; } = string.Empty;
+    public int UnitId { get; set; }
+    public string UnitShortName { get; set; } = string.Empty;
+    public decimal VatRate { get; set; }
+    public double? StockAtWarehouse { get; set; }
+    public decimal? LastPurchasePrice { get; set; }
+    public bool IsActive { get; set; }
+    public string? Barcode { get; set; }
+    public int Relevance { get; set; }
+}
+
+internal sealed class ProductExternalRow
+{
+    public int ProductId { get; set; }
+    public Marketplace Marketplace { get; set; }
+    public string ExternalSku { get; set; } = string.Empty;
+}
+
+internal sealed class ProductSearchRepository : IProductSearchRepository
+{
+    private readonly WmsDbContext _ctx;
+    public ProductSearchRepository(WmsDbContext ctx) => _ctx = ctx;
+
+    public async Task<ProductSearchResult> SearchAsync(ProductSearchQuery query, CancellationToken ct = default)
+    {
+        var terms = ProductSearchText.Tokenize(query.Text);
+        var rawLower = (query.Text ?? string.Empty).Trim().ToLowerInvariant();
+        var normQuery = ProductSearchText.NormalizeQuery(query.Text);
+        var hasText = normQuery.Length > 0;
+        var numericOnly = ProductSearchText.IsNumericOnly(terms);
+
+        IQueryable<Product> products = _ctx.Products.AsNoTracking();
+        if (!query.IncludeInactive)
+            products = products.Where(p => p.IsActive);
+        if (query.UnitId is int unitId)
+            products = products.Where(p => p.UnitId == unitId);
+        if (query.Marketplace is Marketplace marketplace)
+        {
+            products = products.Where(p =>
+                _ctx.MarketplaceSkus.Any(m => m.ProductId == p.Id && m.Marketplace == marketplace));
+        }
+
+        if (terms.Length > 0)
+        {
+            foreach (var term in terms)
+            {
+                var t = term;
+                if (numericOnly)
+                {
+                    products = products.Where(p =>
+                        p.Sku.Contains(t) || (p.Barcode != null && p.Barcode.Contains(t)));
+                }
+                else
+                {
+                    products = products.Where(p => p.SearchText.Contains(t));
+                }
+            }
+        }
+
+        if (query.OnlyInStock)
+        {
+            if (query.WarehouseId is int stockWarehouseId)
+            {
+                products = products.Where(p =>
+                    _ctx.StockMovements
+                        .Where(m => m.ProductId == p.Id && m.WarehouseId == stockWarehouseId)
+                        .Sum(m => (double)m.Quantity) > 0);
+            }
+            else
+            {
+                products = products.Where(p =>
+                    _ctx.StockMovements
+                        .Where(m => m.ProductId == p.Id)
+                        .Sum(m => (double)m.Quantity) > 0);
+            }
+        }
+
+        var totalCount = await products.CountAsync(ct);
+
+        IQueryable<ProductSearchRow> rows = query.WarehouseId is int wid
+            ? ProjectRows(products, wid, rawLower, normQuery, hasText)
+            : ProjectRows(products, null, rawLower, normQuery, hasText);
+
+        rows = query.Sort switch
+        {
+            ProductSearchSort.Sku => rows.OrderBy(r => r.Sku).ThenBy(r => r.ProductId),
+            ProductSearchSort.Name => rows.OrderBy(r => r.Name).ThenBy(r => r.Sku).ThenBy(r => r.ProductId),
+            ProductSearchSort.StockDesc => query.WarehouseId is not null
+                ? rows.OrderByDescending(r => r.StockAtWarehouse).ThenBy(r => r.Sku).ThenBy(r => r.ProductId)
+                : rows.OrderByDescending(r =>
+                        _ctx.StockMovements.Where(m => m.ProductId == r.ProductId)
+                            .Sum(m => (double)m.Quantity))
+                    .ThenBy(r => r.Sku).ThenBy(r => r.ProductId),
+            _ => hasText
+                ? rows.OrderBy(r => r.Relevance).ThenBy(r => r.Sku).ThenBy(r => r.ProductId)
+                : rows.OrderBy(r => r.Sku).ThenBy(r => r.ProductId)
+        };
+
+        var page = await rows.Skip(query.Skip).Take(query.Take).ToListAsync(ct);
+
+        var productIds = page.Select(r => r.ProductId).ToList();
+        var externalRows = productIds.Count == 0
+            ? new List<ProductExternalRow>()
+            : await _ctx.MarketplaceSkus.AsNoTracking()
+                .Where(m => productIds.Contains(m.ProductId))
+                .OrderBy(m => m.ProductId).ThenBy(m => m.Id)
+                .Select(m => new ProductExternalRow
+                {
+                    ProductId = m.ProductId,
+                    Marketplace = m.Marketplace,
+                    ExternalSku = m.ExternalSku
+                })
+                .ToListAsync(ct);
+
+        var externalLookup = externalRows
+            .GroupBy(x => x.ProductId)
+            .ToDictionary(
+                g => g.Key,
+                g => g.Select(x => $"{MarketplaceLabel(x.Marketplace)}: {x.ExternalSku}").ToList());
+
+        var items = page.Select(row => new ProductSearchItem
+        {
+            ProductId = row.ProductId,
+            Sku = row.Sku,
+            Name = row.Name,
+            UnitId = row.UnitId,
+            UnitShortName = row.UnitShortName,
+            VatRate = row.VatRate,
+            StockAtWarehouse = row.StockAtWarehouse is double stock ? Math.Round((decimal)stock, 3) : null,
+            LastPurchasePrice = row.LastPurchasePrice,
+            IsActive = row.IsActive,
+            Barcode = row.Barcode,
+            MarketplaceSkus = externalLookup.TryGetValue(row.ProductId, out var skus) ? skus : new List<string>()
+        }).ToList();
+
+        return new ProductSearchResult
+        {
+            Items = items,
+            TotalCount = totalCount,
+            HasMore = query.Skip + items.Count < totalCount
+        };
+    }
+
+    private IQueryable<ProductSearchRow> ProjectRows(
+        IQueryable<Product> products, int? warehouseId, string rawLower, string normQuery, bool hasText)
+    {
+        if (warehouseId is int wid)
+        {
+            return products.Select(p => new ProductSearchRow
+            {
+                ProductId = p.Id,
+                Sku = p.Sku,
+                Name = p.Name,
+                UnitId = p.UnitId,
+                UnitShortName = p.Unit != null ? p.Unit.ShortName : string.Empty,
+                VatRate = p.VatRate,
+                StockAtWarehouse = _ctx.StockMovements
+                    .Where(m => m.ProductId == p.Id && m.WarehouseId == wid)
+                    .Sum(m => (double)m.Quantity),
+                LastPurchasePrice = _ctx.ReceiptLines
+                    .Join(_ctx.Receipts, l => l.ReceiptId, r => r.Id,
+                        (l, r) => new { l.ProductId, l.Price, l.Id, r.DocDate, r.Status, r.ReversedAt })
+                    .Where(x => x.ProductId == p.Id &&
+                                x.Status == DocumentStatus.Posted &&
+                                x.ReversedAt == null)
+                    .OrderByDescending(x => x.DocDate)
+                    .ThenByDescending(x => x.Id)
+                    .Select(x => (decimal?)x.Price)
+                    .FirstOrDefault(),
+                IsActive = p.IsActive,
+                Barcode = p.Barcode,
+                Relevance = !hasText
+                    ? 0
+                    : (p.Sku.ToLower() == rawLower ||
+                       (p.Barcode != null && p.Barcode.ToLower() == rawLower))
+                        ? 0
+                        : p.SearchText.StartsWith(normQuery)
+                            ? 1
+                            : p.SearchText.Contains(normQuery)
+                                ? 2
+                                : 3
+            });
+        }
+
+        return products.Select(p => new ProductSearchRow
+        {
+            ProductId = p.Id,
+            Sku = p.Sku,
+            Name = p.Name,
+            UnitId = p.UnitId,
+            UnitShortName = p.Unit != null ? p.Unit.ShortName : string.Empty,
+            VatRate = p.VatRate,
+            StockAtWarehouse = null,
+            LastPurchasePrice = _ctx.ReceiptLines
+                .Join(_ctx.Receipts, l => l.ReceiptId, r => r.Id,
+                    (l, r) => new { l.ProductId, l.Price, l.Id, r.DocDate, r.Status, r.ReversedAt })
+                .Where(x => x.ProductId == p.Id &&
+                            x.Status == DocumentStatus.Posted &&
+                            x.ReversedAt == null)
+                .OrderByDescending(x => x.DocDate)
+                .ThenByDescending(x => x.Id)
+                .Select(x => (decimal?)x.Price)
+                .FirstOrDefault(),
+            IsActive = p.IsActive,
+            Barcode = p.Barcode,
+            Relevance = !hasText
+                ? 0
+                : (p.Sku.ToLower() == rawLower ||
+                   (p.Barcode != null && p.Barcode.ToLower() == rawLower))
+                    ? 0
+                    : p.SearchText.StartsWith(normQuery)
+                        ? 1
+                        : p.SearchText.Contains(normQuery)
+                            ? 2
+                            : 3
+        });
+    }
+
+    private static string MarketplaceLabel(Marketplace marketplace) => marketplace switch
+    {
+        Marketplace.Ozon => "Ozon",
+        Marketplace.Wildberries => "WB",
+        Marketplace.Other => "Другое",
+        _ => marketplace.ToString()
+    };
 }
 
 // --------------------------------------------------------------------- Документы
@@ -300,6 +552,27 @@ internal sealed class WriteOffRepository : IWriteOffRepository
 
     public void Add(WriteOff document) => _ctx.WriteOffs.Add(document);
     public void Remove(WriteOff document) => _ctx.WriteOffs.Remove(document);
+}
+
+internal sealed class TransferRepository : ITransferRepository
+{
+    private readonly WmsDbContext _ctx;
+    public TransferRepository(WmsDbContext ctx) => _ctx = ctx;
+
+    public Task<List<Transfer>> GetAllAsync(CancellationToken ct = default) =>
+        _ctx.Transfers.AsNoTracking().Include(d => d.Lines).ToListAsync(ct);
+
+    public Task<Transfer?> GetByIdAsync(int id, CancellationToken ct = default) =>
+        _ctx.Transfers.Include(d => d.Lines).FirstOrDefaultAsync(d => d.Id == id, ct);
+
+    public Task<List<string>> GetNumbersAsync(CancellationToken ct = default) =>
+        _ctx.Transfers.AsNoTracking().Select(d => d.Number).ToListAsync(ct);
+
+    public Task<bool> IsNumberTakenAsync(string number, int? excludeId, CancellationToken ct = default) =>
+        _ctx.Transfers.AnyAsync(d => d.Number == number && (excludeId == null || d.Id != excludeId.Value), ct);
+
+    public void Add(Transfer document) => _ctx.Transfers.Add(document);
+    public void Remove(Transfer document) => _ctx.Transfers.Remove(document);
 }
 
 // --------------------------------------------------------------------- Регистр, партии
@@ -437,4 +710,79 @@ internal sealed class LotConsumptionRepository : ILotConsumptionRepository
 
     public Task<List<LotConsumption>> ListByLotAsync(int lotId, CancellationToken ct = default) =>
         _ctx.LotConsumptions.AsNoTracking().Where(c => c.LotId == lotId).OrderBy(c => c.Id).ToListAsync(ct);
+}
+
+internal sealed class TransitItemRepository : ITransitItemRepository
+{
+    private readonly WmsDbContext _ctx;
+    public TransitItemRepository(WmsDbContext ctx) => _ctx = ctx;
+
+    public void Add(TransitItem item) => _ctx.TransitItems.Add(item);
+    public void AddRange(IEnumerable<TransitItem> items) => _ctx.TransitItems.AddRange(items);
+
+    public Task<TransitItem?> GetByIdAsync(int id, CancellationToken ct = default) =>
+        _ctx.TransitItems.FirstOrDefaultAsync(x => x.Id == id, ct);
+
+    public Task<List<TransitItem>> ListByReceiptAsync(int receiptId, CancellationToken ct = default) =>
+        _ctx.TransitItems.Where(x => x.ReceiptId == receiptId).OrderBy(x => x.Id).ToListAsync(ct);
+
+    public Task<List<TransitItem>> ListAsync(
+        TransitStatus? status = null,
+        int? productId = null,
+        int? warehouseId = null,
+        CancellationToken ct = default)
+    {
+        IQueryable<TransitItem> query = _ctx.TransitItems.AsNoTracking();
+        if (status is TransitStatus s) query = query.Where(x => x.Status == s);
+        if (productId is int pid) query = query.Where(x => x.ProductId == pid);
+        if (warehouseId is int wid) query = query.Where(x => x.WarehouseId == wid);
+        return query.OrderBy(x => x.ExpectedDeliveryDate).ThenBy(x => x.Id).ToListAsync(ct);
+    }
+}
+
+
+// --------------------------------------------------------------------- Затраты
+
+internal sealed class ExpenseKindRepository : IExpenseKindRepository
+{
+    private readonly WmsDbContext _ctx;
+    public ExpenseKindRepository(WmsDbContext ctx) => _ctx = ctx;
+
+    public Task<List<ExpenseKind>> GetAllAsync(CancellationToken ct = default) =>
+        _ctx.ExpenseKinds.AsNoTracking().OrderBy(k => k.SortOrder).ThenBy(k => k.Id).ToListAsync(ct);
+
+    public Task<ExpenseKind?> GetByIdAsync(int id, CancellationToken ct = default) =>
+        _ctx.ExpenseKinds.FirstOrDefaultAsync(k => k.Id == id, ct);
+
+    public Task<ExpenseKind?> GetByCodeAsync(string code, CancellationToken ct = default) =>
+        _ctx.ExpenseKinds.FirstOrDefaultAsync(k => k.Code == code, ct);
+
+    public void Add(ExpenseKind kind) => _ctx.ExpenseKinds.Add(kind);
+}
+
+internal sealed class ExpenseEntryRepository : IExpenseEntryRepository
+{
+    private readonly WmsDbContext _ctx;
+    public ExpenseEntryRepository(WmsDbContext ctx) => _ctx = ctx;
+
+    public void Add(ExpenseEntry entry) => _ctx.ExpenseEntries.Add(entry);
+
+    public Task<ExpenseEntry?> GetByIdAsync(int id, CancellationToken ct = default) =>
+        _ctx.ExpenseEntries.FirstOrDefaultAsync(e => e.Id == id, ct);
+
+    public Task<List<ExpenseEntry>> GetAllAsync(CancellationToken ct = default) =>
+        _ctx.ExpenseEntries.AsNoTracking().Include(e => e.Kind).OrderBy(e => e.ExpenseDate).ThenBy(e => e.Id).ToListAsync(ct);
+
+    public Task<List<ExpenseEntry>> ListBySaleAsync(int saleId, CancellationToken ct = default) =>
+        _ctx.ExpenseEntries.Include(e => e.Kind)
+            .Where(e => e.SaleId == saleId)
+            .OrderBy(e => e.Id)
+            .ToListAsync(ct);
+
+    public Task<bool> IsExternalKeyTakenAsync(
+        string externalKey, Marketplace? marketplace, int? excludeId = null, CancellationToken ct = default) =>
+        _ctx.ExpenseEntries.AnyAsync(e =>
+            e.ExternalKey == externalKey &&
+            (marketplace == null ? e.Marketplace == null : e.Marketplace == marketplace) &&
+            (excludeId == null || e.Id != excludeId.Value), ct);
 }

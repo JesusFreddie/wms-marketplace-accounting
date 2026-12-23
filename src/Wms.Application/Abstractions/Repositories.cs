@@ -1,6 +1,7 @@
 using Wms.Domain.Entities;
 using Wms.Domain.Enums;
 using Wms.Domain.Services;
+using Wms.Application.Models;
 
 namespace Wms.Application.Abstractions;
 
@@ -25,6 +26,7 @@ public interface IProductRepository
     Task<List<Product>> GetAllAsync(CancellationToken ct = default);
     Task<Product?> GetByIdAsync(int id, CancellationToken ct = default);
     Task<bool> IsSkuTakenAsync(string sku, int? excludeId, CancellationToken ct = default);
+    Task<bool> IsBarcodeTakenAsync(string barcode, int? excludeId, CancellationToken ct = default);
     void Add(Product product);
 }
 
@@ -32,11 +34,18 @@ public interface IMarketplaceSkuRepository
 {
     Task<List<MarketplaceSku>> GetAllAsync(CancellationToken ct = default);
     Task<MarketplaceSku?> GetByIdAsync(int id, CancellationToken ct = default);
+    Task<List<MarketplaceSku>> ListByProductAsync(int productId, CancellationToken ct = default);
 
     Task<bool> IsExternalSkuTakenAsync(
         Marketplace marketplace, string externalSku, int? excludeId, CancellationToken ct = default);
 
     void Add(MarketplaceSku item);
+}
+
+/// <summary>Поиск товаров с фильтрами, ранжированием и пагинацией на стороне БД.</summary>
+public interface IProductSearchRepository
+{
+    Task<ProductSearchResult> SearchAsync(ProductSearchQuery query, CancellationToken ct = default);
 }
 
 public interface IReceiptRepository
@@ -93,6 +102,16 @@ public interface IWriteOffRepository
     void Remove(WriteOff document);
 }
 
+public interface ITransferRepository
+{
+    Task<List<Transfer>> GetAllAsync(CancellationToken ct = default);
+    Task<Transfer?> GetByIdAsync(int id, CancellationToken ct = default);
+    Task<List<string>> GetNumbersAsync(CancellationToken ct = default);
+    Task<bool> IsNumberTakenAsync(string number, int? excludeId, CancellationToken ct = default);
+    void Add(Transfer document);
+    void Remove(Transfer document);
+}
+
 /// <summary>Фильтр выборки регистра движений. Все поля необязательны, границы дат включительные.</summary>
 public sealed record StockMovementFilter(
     DateOnly? From = null,
@@ -142,6 +161,37 @@ public interface ILotRepository
     /// <summary>Остатки партий (при необходимости — только по складу/товару/конкретной партии).</summary>
     Task<List<LotBalance>> GetBalancesAsync(
         int? warehouseId = null, int? productId = null, int? lotId = null, CancellationToken ct = default);
+}
+
+public interface ITransitItemRepository
+{
+    void Add(TransitItem item);
+    void AddRange(IEnumerable<TransitItem> items);
+    Task<TransitItem?> GetByIdAsync(int id, CancellationToken ct = default);
+    Task<List<TransitItem>> ListByReceiptAsync(int receiptId, CancellationToken ct = default);
+    Task<List<TransitItem>> ListAsync(
+        TransitStatus? status = null,
+        int? productId = null,
+        int? warehouseId = null,
+        CancellationToken ct = default);
+}
+
+public interface IExpenseKindRepository
+{
+    Task<List<ExpenseKind>> GetAllAsync(CancellationToken ct = default);
+    Task<ExpenseKind?> GetByIdAsync(int id, CancellationToken ct = default);
+    Task<ExpenseKind?> GetByCodeAsync(string code, CancellationToken ct = default);
+    void Add(ExpenseKind kind);
+}
+
+public interface IExpenseEntryRepository
+{
+    void Add(ExpenseEntry entry);
+    Task<ExpenseEntry?> GetByIdAsync(int id, CancellationToken ct = default);
+    Task<List<ExpenseEntry>> GetAllAsync(CancellationToken ct = default);
+    Task<List<ExpenseEntry>> ListBySaleAsync(int saleId, CancellationToken ct = default);
+    Task<bool> IsExternalKeyTakenAsync(
+        string externalKey, Marketplace? marketplace, int? excludeId = null, CancellationToken ct = default);
 }
 
 public interface ILotConsumptionRepository

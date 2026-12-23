@@ -1,6 +1,7 @@
 @page "/"
 @inject ReportService Reports
 @inject CatalogService Catalog
+@inject DocumentQueryService Docs
 @inject NavigationManager Nav
 
 <PageTitle>Дашборд · WMS</PageTitle>
@@ -8,9 +9,11 @@
 <div class="page-head">
     <div>
         <h1>Дашборд собственника</h1>
-        <p class="muted">Ключевые показатели складской торговли. Каждый показатель раскрывается до операций и документов.</p>
+        <p class="muted">Ключевые показатели складской торговли. Нажмите на карточку, чтобы раскрыть показатель до операций и документов.</p>
     </div>
     <div class="page-actions">
+        <a class="btn btn-ghost" href="/profitability">Прибыльность по товарам</a>
+        <a class="btn btn-ghost" href="/expenses">Затраты</a>
         <a class="btn btn-ghost" href="/movements">Регистр движений</a>
     </div>
 </div>
@@ -19,23 +22,25 @@
     <div class="filter-row">
         <div class="filter-group">
             <span class="filter-label">Период</span>
-            <div class="chip-row">
-                <button type="button" class="chip @(IsPreset(7) ? "active" : string.Empty)" @onclick="() => ApplyPreset(7)">7 дней</button>
-                <button type="button" class="chip @(IsPreset(30) ? "active" : string.Empty)" @onclick="() => ApplyPreset(30)">30 дней</button>
-                <button type="button" class="chip @(IsPreset(90) ? "active" : string.Empty)" @onclick="() => ApplyPreset(90)">90 дней</button>
-                <button type="button" class="chip @(IsMonthToDate() ? "active" : string.Empty)" @onclick="ApplyMonthToDate">Этот месяц</button>
+            <div class="segmented" role="group" aria-label="Период">
+                <button type="button" class="@(IsPreset(7) ? "active" : string.Empty)" @onclick="() => ApplyPreset(7)">7 дней</button>
+                <button type="button" class="@(IsPreset(30) ? "active" : string.Empty)" @onclick="() => ApplyPreset(30)">30 дней</button>
+                <button type="button" class="@(IsPreset(90) ? "active" : string.Empty)" @onclick="() => ApplyPreset(90)">90 дней</button>
+                <button type="button" class="@(IsMonthToDate() ? "active" : string.Empty)" @onclick="ApplyMonthToDate">Этот месяц</button>
             </div>
         </div>
+
         <div class="filter-group">
-            <label class="filter-label" for="dash-from">С</label>
-            <DateField @bind-Value="_from" />
+            <span class="filter-label">Диапазон</span>
+            <div class="date-range">
+                <DateField @bind-Value="_from" />
+                <span class="dash">—</span>
+                <DateField @bind-Value="_to" />
+            </div>
         </div>
-        <div class="filter-group">
-            <label class="filter-label" for="dash-to">По</label>
-            <DateField @bind-Value="_to" />
-        </div>
+
         <div class="filter-group filter-grow">
-            <label class="filter-label">Склад</label>
+            <span class="filter-label">Склад</span>
             <select class="input" @bind="_selectedWarehouseId">
                 <option value="">Все склады</option>
                 @foreach (var w in _warehouses)
@@ -44,7 +49,19 @@
                 }
             </select>
         </div>
+
+        <div class="filter-group">
+            <span class="filter-label">Площадка</span>
+            <div class="badge-row" style="margin-top:2px">
+                <label class="checkbox-line"><input type="checkbox" @bind="_selOzon" /><span>Ozon</span></label>
+                <label class="checkbox-line"><input type="checkbox" @bind="_selWb" /><span>Wildberries</span></label>
+                <label class="checkbox-line"><input type="checkbox" @bind="_selOther" /><span>Другое</span></label>
+                <label class="checkbox-line"><input type="checkbox" @bind="_selNone" /><span>Без площадки</span></label>
+            </div>
+        </div>
+
         <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-ghost" @onclick="ResetFilters">Сбросить</button>
             <button type="button" class="btn btn-primary" @onclick="ApplyCustom">Применить</button>
         </div>
     </div>
@@ -62,62 +79,186 @@
 else
 {
     var d = _data;
+    var prev = _prev;
+
     <div class="kpi-grid">
         <StatCard Hero="true"
                   Title="Выручка за период"
                   Value="@Fmt.Money(d.Revenue)"
-                  Sub="@($"Валовая прибыль {Fmt.Money(d.GrossProfit)} · маржинальность {Fmt.Percent(d.MarginPercent)}")"
+                  Accent="blue"
+                  Tooltip="Сумма проведённых и не сторнированных реализаций"
+                  Delta="@DeltaText(d.Revenue, prev?.Revenue ?? 0m, goodWhenUp: true)"
+                  DeltaTone="@DeltaTone(d.Revenue, prev?.Revenue ?? 0m, goodWhenUp: true)"
+                  Sub="@(prev is null ? "Ступень 1 · основа расчёта" : "к пред. " + SpanDays + " дням")"
+                  SparkValues="d.Chart.Select(p => p.Revenue).ToList()"
                   Href="@DrillUrl(DrilldownMetrics.Revenue)" />
         <StatCard Title="Валовая прибыль"
                   Value="@Fmt.Money(d.GrossProfit)"
-                  Sub="Выручка минус себестоимость по FIFO"
+                  Negative="@(d.GrossProfit < 0m)"
+                  Accent="teal"
+                  Tooltip="Выручка минус себестоимость по FIFO"
+                  Delta="@DeltaText(d.GrossProfit, prev?.GrossProfit ?? 0m, goodWhenUp: true)"
+                  DeltaTone="@DeltaTone(d.GrossProfit, prev?.GrossProfit ?? 0m, goodWhenUp: true)"
+                  Sub="@($"Ступень 2 · маржа {Fmt.PercentOrDash(d.GrossMarginPercent)}")"
+                  SparkValues="d.Chart.Select(p => p.GrossProfit).ToList()"
                   Href="@DrillUrl(DrilldownMetrics.GrossProfit)" />
+        <StatCard Title="Маржинальная прибыль"
+                  Value="@Fmt.Money(d.ContributionProfit)"
+                  Negative="@(d.ContributionProfit < 0m)"
+                  Accent="violet"
+                  Tooltip="Валовая прибыль минус переменные затраты"
+                  Delta="@DeltaText(d.ContributionProfit, prev?.ContributionProfit ?? 0m, goodWhenUp: true)"
+                  DeltaTone="@DeltaTone(d.ContributionProfit, prev?.ContributionProfit ?? 0m, goodWhenUp: true)"
+                  Sub="@($"Ступень 3 · маржа {Fmt.PercentOrDash(d.ContributionMarginPercent)} · переменные затраты {Fmt.Money(d.VariableExpenses)}")"
+                  SparkValues="d.Chart.Select(p => p.ContributionProfit).ToList()"
+                  Href="@DrillUrl(DrilldownMetrics.ContributionProfit)" />
+        <StatCard Title="Чистая прибыль"
+                  Value="@Fmt.Money(d.NetProfit)"
+                  Negative="@(d.NetProfit < 0m)"
+                  Accent="orange"
+                  Tooltip="Маржинальная прибыль минус косвенные затраты"
+                  Delta="@DeltaText(d.NetProfit, prev?.NetProfit ?? 0m, goodWhenUp: true)"
+                  DeltaTone="@DeltaTone(d.NetProfit, prev?.NetProfit ?? 0m, goodWhenUp: true)"
+                  Sub="@($"Ступень 4 · маржа {Fmt.PercentOrDash(d.NetMarginPercent)} · косвенные затраты {Fmt.Money(d.IndirectExpenses)}")"
+                  SparkValues="d.Chart.Select(p => p.NetProfit).ToList()"
+                  Href="@DrillUrl(DrilldownMetrics.NetProfit)" />
         <StatCard Title="Себестоимость продаж"
                   Value="@Fmt.Money(d.Cogs)"
-                  Sub="Списано из партий по FIFO"
+                  Accent="gray"
+                  Tooltip="Списано из партий по FIFO"
+                  Delta="@DeltaText(d.Cogs, prev?.Cogs ?? 0m, goodWhenUp: false)"
+                  DeltaTone="@DeltaTone(d.Cogs, prev?.Cogs ?? 0m, goodWhenUp: false)"
+                  Sub="FIFO · не смешивается с затратами"
+                  SparkValues="d.Chart.Select(p => p.Cogs).ToList()"
                   Href="@DrillUrl(DrilldownMetrics.Cogs)" />
-        <StatCard Title="Маржинальность"
-                  Value="@Fmt.Percent(d.MarginPercent)"
-                  Sub="Валовая прибыль / выручка"
-                  Href="@DrillUrl(DrilldownMetrics.Margin)" />
         <StatCard Title="Стоимость запасов"
                   Value="@Fmt.Money(d.InventoryValue)"
+                  Accent="violet"
+                  Tooltip="Остаток в закупочных ценах на конец периода"
                   Sub="@($"На {Fmt.Date(d.To)} · {d.WarehouseLabel}")"
                   Href="@DrillUrl(DrilldownMetrics.InventoryValue)" />
         <StatCard Title="Количество запасов"
-                  Value="@($"{Fmt.Qty(d.InventoryQuantity)} ед.")"
-                  Sub="@($"В единицах хранения на {Fmt.Date(d.To)}")"
+                  Value="@FormatQuantityByUnit(d.InventoryQuantityByUnit)"
+                  Accent="gray"
+                  Tooltip="В разбивке по единицам измерения (ОКЕИ) на конец периода"
+                  Sub="@($"На {Fmt.Date(d.To)} · {d.WarehouseLabel}")"
                   Href="@DrillUrl(DrilldownMetrics.InventoryQuantity)" />
-        <StatCard Title="Списания"
-                  Value="@Fmt.Money(d.WriteOffCost)"
-                  Sub="Недостачи, бой, брак, порча, хознужды"
-                  Href="@DrillUrl(DrilldownMetrics.WriteOff)" />
-        <StatCard Title="Прочие выбытия"
-                  Value="@Fmt.Money(d.IssueCost)"
-                  Sub="Расход без выручки"
-                  Href="@DrillUrl(DrilldownMetrics.Issue)" />
-        <StatCard Title="Оприходования"
-                  Value="@Fmt.Money(d.CapitalizationAmount)"
-                  Sub="Излишки и возвраты в партии"
-                  Href="@DrillUrl(DrilldownMetrics.Capitalization)" />
-        <StatCard Title="Поступления (приход)"
-                  Value="@Fmt.Money(d.ReceiptAmount)"
-                  Sub="Закупка товара за период"
-                  Href="@DrillUrl(DrilldownMetrics.Receipts)" />
     </div>
 
-    <div class="dash-columns">
-        <section class="card chart-card">
+    <div class="mini-grid">
+        <a class="mini" href="@DrillUrl(DrilldownMetrics.WriteOff)">
+            <span class="mini-label">Списания <span class="arrow">→</span></span>
+            <span class="mini-value num">@Fmt.Money(d.WriteOffCost)</span>
+            <span class="mini-sub">недостача · бой · брак</span>
+        </a>
+        <a class="mini" href="@DrillUrl(DrilldownMetrics.Issue)">
+            <span class="mini-label">Прочие выбытия <span class="arrow">→</span></span>
+            <span class="mini-value num">@Fmt.Money(d.IssueCost)</span>
+            <span class="mini-sub">расход без выручки</span>
+        </a>
+        <a class="mini" href="@DrillUrl(DrilldownMetrics.Capitalization)">
+            <span class="mini-label">Оприходования <span class="arrow">→</span></span>
+            <span class="mini-value num">@Fmt.Money(d.CapitalizationAmount)</span>
+            <span class="mini-sub">излишки · возвраты</span>
+        </a>
+        <a class="mini" href="@DrillUrl(DrilldownMetrics.Receipts)">
+            <span class="mini-label">Поступления (приход) <span class="arrow">→</span></span>
+            <span class="mini-value num">@Fmt.Money(d.ReceiptAmount)</span>
+            <span class="mini-sub">закупка товара</span>
+        </a>
+    </div>
+
+    @if (_breakdown is not null)
+    {
+        var b = _breakdown;
+        var displayRows = b.Rows
+            .Where(r => r.Marketplace is null || r.Revenue != 0m || r.Cogs != 0m || r.VariableExpenses != 0m || r.IndirectExpenses != 0m)
+            .OrderByDescending(r => r.NetProfit)
+            .ToList();
+        <section class="card" style="margin-bottom:16px">
             <div class="card-head">
                 <div>
-                    <h2>@d.ChartTitle</h2>
+                    <h2>По площадкам</h2>
+                    <p class="muted">Выручка, себестоимость и ступени прибыли в разрезе маркетплейсов. «Косвенные (без распределения)» не разносятся по площадкам автоматически.</p>
+                </div>
+                <a class="btn btn-sm btn-ghost" href="@ExpensesUrl(null)">Затраты →</a>
+            </div>
+            <div class="table-wrap" style="margin:0">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Площадка</th>
+                            <th class="num">Выручка</th>
+                            <th class="num">Себестоимость</th>
+                            <th class="num">Валовая прибыль</th>
+                            <th class="num">Валовая маржа, %</th>
+                            <th class="num">Переменные затраты</th>
+                            <th class="num">Маржинальная прибыль</th>
+                            <th class="num">Маржа, %</th>
+                            <th class="num">Косвенные затраты</th>
+                            <th class="num">Косвенные (без распределения)</th>
+                            <th class="num">Чистая прибыль</th>
+                            <th class="num">Чистая маржа, %</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in displayRows)
+                        {
+                            <tr class="@(row.Marketplace is null ? "row-muted" : string.Empty)">
+                                <td><strong>@row.Label</strong></td>
+                                <td class="num"><a href="@DrillUrlForMp(DrilldownMetrics.Revenue, row.Marketplace)">@Fmt.Money(row.Revenue)</a></td>
+                                <td class="num"><a href="@DrillUrlForMp(DrilldownMetrics.Cogs, row.Marketplace)">@Fmt.Money(row.Cogs)</a></td>
+                                <td class="num"><a href="@DrillUrlForMp(DrilldownMetrics.GrossProfit, row.Marketplace)">@Fmt.Money(row.GrossProfit)</a></td>
+                                <td class="num">@Fmt.PercentOrDash(row.GrossMarginPercent)</td>
+                                <td class="num"><a href="@ExpensesUrlForMp(row.Marketplace)">@Fmt.Money(row.VariableExpenses)</a></td>
+                                <td class="num"><a href="@DrillUrlForMp(DrilldownMetrics.ContributionProfit, row.Marketplace)">@Fmt.Money(row.ContributionProfit)</a></td>
+                                <td class="num">@Fmt.PercentOrDash(row.ContributionMarginPercent)</td>
+                                <td class="num"><a href="@ExpensesUrlForMp(row.Marketplace)">@Fmt.Money(row.IndirectExpenses)</a></td>
+                                <td class="num">@(row.UnallocatedIndirectExpenses == 0m ? "—" : Fmt.Money(row.UnallocatedIndirectExpenses))</td>
+                                <td class="num @(row.NetProfit < 0 ? "neg" : string.Empty)"><a href="@DrillUrlForMp(DrilldownMetrics.NetProfit, row.Marketplace)">@Fmt.Money(row.NetProfit)</a></td>
+                                <td class="num">@Fmt.PercentOrDash(row.NetMarginPercent)</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td><strong>@b.Total.Label</strong></td>
+                            <td class="num">@Fmt.Money(b.Total.Revenue)</td>
+                            <td class="num">@Fmt.Money(b.Total.Cogs)</td>
+                            <td class="num">@Fmt.Money(b.Total.GrossProfit)</td>
+                            <td class="num">@Fmt.PercentOrDash(b.Total.GrossMarginPercent)</td>
+                            <td class="num">@Fmt.Money(b.Total.VariableExpenses)</td>
+                            <td class="num">@Fmt.Money(b.Total.ContributionProfit)</td>
+                            <td class="num">@Fmt.PercentOrDash(b.Total.ContributionMarginPercent)</td>
+                            <td class="num">@Fmt.Money(b.Total.IndirectExpenses)</td>
+                            <td class="num">@Fmt.Money(b.Total.UnallocatedIndirectExpenses)</td>
+                            <td class="num @(b.Total.NetProfit < 0 ? "neg" : string.Empty)">@Fmt.Money(b.Total.NetProfit)</td>
+                            <td class="num">@Fmt.PercentOrDash(b.Total.NetMarginPercent)</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+            <div class="card-foot muted">Итого совпадает с карточками дашборда при тех же фильтрах. Чистая прибыль по площадке рассчитана до косвенных без распределения.</div>
+        </section>
+    }
+
+    <div class="dash-grid">
+        <section class="card col-7" style="padding:20px">
+            <div class="card-head">
+                <div>
+                    <h2>Динамика по периодам</h2>
                     <p class="muted">@d.ChartSubtitle</p>
+                </div>
+                <div class="legend">
+                    <span class="legend-item"><span class="legend-key" style="background:var(--series-1)"></span>Выручка</span>
+                    <span class="legend-item"><span class="legend-key" style="background:var(--series-2)"></span>Себестоимость</span>
+                    <span class="legend-item"><span class="legend-key" style="background:var(--series-3)"></span>Прибыль</span>
                 </div>
             </div>
             <TrendChart Points="d.Chart" />
         </section>
 
-        <section class="card">
+        <section class="card col-5" style="padding:20px">
             <div class="card-head">
                 <div>
                     <h2>Структура запасов</h2>
@@ -131,49 +272,170 @@ else
             else
             {
                 var maxStock = d.WarehouseStocks.Max(x => x.Amount);
-                @if (maxStock <= 0m) { maxStock = 1m; }
+                var totalStock = d.WarehouseStocks.Sum(x => x.Amount);
+                if (maxStock <= 0m) { maxStock = 1m; }
                 <div class="bar-list">
-                    @foreach (var item in d.WarehouseStocks)
+                    @for (var i = 0; i < d.WarehouseStocks.Count; i++)
                     {
+                        var item = d.WarehouseStocks[i];
                         var width = Math.Max(0m, item.Amount) / maxStock * 100m;
+                        var share = totalStock == 0m ? 0m : item.Amount / totalStock * 100m;
                         <a class="bar-row" href="@($"/stock?warehouseId={item.WarehouseId}")">
                             <div class="bar-row-head">
                                 <span class="bar-name">@item.WarehouseName</span>
-                                <span class="bar-value">@Fmt.Money(item.Amount)</span>
+                                <span class="bar-value num">@Fmt.Money(item.Amount)</span>
                             </div>
                             <div class="bar-track" aria-hidden="true">
-                                <div class="bar-fill" style="@($"width: {Fmt.StylePercent(width)}")"></div>
+                                <div class="bar-fill" style="@($"width: {Fmt.StylePercent(width)}; background: {_barColors[i % _barColors.Length]}")"></div>
                             </div>
-                            <div class="bar-sub">@Fmt.Qty(item.Quantity) ед. хранения</div>
+                            <div class="bar-sub num">@Fmt.Num(share, "0")% · @FormatQuantityByUnit(item.QuantityByUnit)</div>
                         </a>
                     }
                 </div>
                 <div class="card-foot">
-                    <a href="/stock">Все остатки <span aria-hidden="true">→</span></a>
+                    <a href="/stock">Все остатки <Icon Name="arrow-right" /></a>
+                </div>
+            }
+        </section>
+    </div>
+
+    <div class="dash-grid">
+        <section class="card col-7" style="padding:20px">
+            <div class="card-head">
+                <div>
+                    <h2>Последние документы</h2>
+                    <p class="muted">Проведённые и черновики за последние дни</p>
+                </div>
+                <a class="btn btn-sm btn-ghost" href="/movements">Все документы</a>
+            </div>
+            @if (_recent.Count == 0)
+            {
+                <div class="empty-state">Документов ещё нет.</div>
+            }
+            else
+            {
+                <div class="table-wrap" style="margin:0;padding:0">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Документ</th>
+                                <th>Дата</th>
+                                <th>Склад</th>
+                                <th class="num">Итог документа</th>
+                                <th>Статус</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var doc in _recent)
+                            {
+                                var (glyph, color) = DocGlyph(doc.DocType);
+                                <tr>
+                                    <td>
+                                        <div class="doc-cell">
+                                            <span class="doc-glyph @color"><Icon Name="@glyph" /></span>
+                                            <div>
+                                                <div class="doc-title"><a class="doc-link" href="@($"/documents/{doc.DocType}/{doc.Id}")">@doc.Number</a></div>
+                                                <div class="doc-sub">@doc.DocType.ToTitle() · @doc.LinesCount поз.</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="nowrap">@Fmt.Date(doc.DocDate)</td>
+                                    <td class="nowrap">@doc.WarehouseName</td>
+                                    <td class="num">@Fmt.Money(doc.TotalAmount)</td>
+                                    <td>
+                                        @if (doc.IsReversed)
+                                        {
+                                            <span class="badge badge-reversed">Сторнирован</span>
+                                        }
+                                        else if (doc.Status == DocumentStatus.Draft)
+                                        {
+                                            <span class="badge badge-draft">Черновик</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="badge badge-posted">Проведён</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <section class="card col-5" style="padding:20px">
+            <div class="card-head">
+                <div>
+                    <h2>Топ товаров: @(_topByProfit ? "по прибыли" : "по выручке")</h2>
+                    <p class="muted">За последние @SpanDays дней</p>
+                </div>
+                <div class="segmented" role="group" aria-label="Сортировка топа">
+                    <button type="button" class="@(_topByProfit ? "active" : string.Empty)" @onclick="() => SetTopSortAsync(true)">Прибыль</button>
+                    <button type="button" class="@(!_topByProfit ? "active" : string.Empty)" @onclick="() => SetTopSortAsync(false)">Выручка</button>
+                </div>
+            </div>
+            @if (_topProducts.Count == 0)
+            {
+                <div class="empty-state">Продаж за период нет.</div>
+            }
+            else
+            {
+                var maxTop = _topProducts.Max(x => _topByProfit ? Math.Abs(x.Profit) : Math.Abs(x.Amount));
+                if (maxTop <= 0m) { maxTop = 1m; }
+                <div class="top-list">
+                    @for (var i = 0; i < _topProducts.Count; i++)
+                    {
+                        var p = _topProducts[i];
+                        <a class="top-row" href="@($"/stock?productId={p.ProductId}")">
+                            <span class="top-rank @(i < 3 ? "hot" : string.Empty)">@(i + 1)</span>
+                            <span class="top-info">
+                                <div class="top-name">@p.Name</div>
+                                <div class="top-track"><div class="top-fill" style="width:@Fmt.StylePercent((_topByProfit ? Math.Abs(p.Profit) : Math.Abs(p.Amount)) / maxTop * 100m)"></div></div>
+                            </span>
+                            <span class="top-val num @(p.Profit < 0 ? "neg" : string.Empty)">@Fmt.Money(_topByProfit ? p.Profit : p.Amount)</span>
+                        </a>
+                    }
                 </div>
             }
         </section>
     </div>
 
     <p class="page-note">
-        Показатели рассчитаны из регистра движений и проведённых документов. Сторнированные документы исключены из выручки,
-        а их движения взаимно погашены. Нажмите на карточку, чтобы открыть детализацию до операций.
+        <Icon Name="info" />
+        Показатели рассчитаны из регистра движений, проведённых документов и регистра затрат. Сторнированные документы и пары «запись + сторно» взаимно погашены.
+        Себестоимость (FIFO) не смешивается с затратами. Нажмите на карточку или ячейку, чтобы открыть детализацию.
     </p>
 }
 
 @code {
+    private static readonly string[] _barColors = { "var(--series-1)", "var(--series-3)", "var(--series-4)", "var(--series-2)" };
+
     [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
     [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
     [SupplyParameterFromQuery(Name = "warehouseId")] public int? WarehouseIdQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "mp")] public string? MpQuery { get; set; }
 
     private DateOnly _today;
     private DateOnly _from;
     private DateOnly _to;
     private int? _warehouseId;
     private int? _selectedWarehouseId;
+    private bool _selOzon = true;
+    private bool _selWb = true;
+    private bool _selOther = true;
+    private bool _selNone = true;
+    private List<Marketplace?>? _marketplaces;
     private List<Warehouse> _warehouses = new();
     private DashboardData? _data;
+    private DashboardData? _prev;
+    private MarketplaceBreakdown? _breakdown;
+    private List<DocumentSummary> _recent = new();
+    private List<TopProductRow> _topProducts = new();
+    private bool _topByProfit = true;
     private string? _error;
+
+    private int SpanDays => Math.Max(1, _to.DayNumber - _from.DayNumber + 1);
 
     protected override async Task OnParametersSetAsync()
     {
@@ -184,11 +446,21 @@ else
         if (_from > _to) (_from, _to) = (_to, _from);
         _warehouseId = WarehouseIdQuery;
         _selectedWarehouseId = _warehouseId;
+        ApplyMarketplaceQuery();
 
         try
         {
             _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
-            _data = await Reports.GetDashboardAsync(_from, _to, _warehouseId);
+            _data = await Reports.GetDashboardAsync(_from, _to, _warehouseId, _marketplaces);
+            _breakdown = await Reports.GetMarketplaceBreakdownAsync(_from, _to, _warehouseId, _marketplaces);
+
+            var span = _to.DayNumber - _from.DayNumber + 1;
+            var prevTo = _from.AddDays(-1);
+            var prevFrom = prevTo.AddDays(-(span - 1));
+            _prev = await Reports.GetDashboardAsync(prevFrom, prevTo, _warehouseId, _marketplaces);
+
+            _recent = await Docs.GetRecentAsync(5);
+            _topProducts = await Reports.GetTopProductsAsync(_from, _to, _warehouseId, 5, _topByProfit, _marketplaces);
         }
         catch (Exception ex)
         {
@@ -198,7 +470,8 @@ else
     }
 
     private bool IsPreset(int days) =>
-        _from == _today.AddDays(-(days - 1)) && _to == _today && _warehouseId == _selectedWarehouseId;
+        _from == _today.AddDays(-(days - 1)) && _to == _today &&
+        _warehouseId == _selectedWarehouseId && _marketplaces is null;
 
     private bool IsMonthToDate()
     {
@@ -220,12 +493,69 @@ else
         Navigate(from, to, _selectedWarehouseId);
     }
 
+    private void ResetFilters()
+    {
+        _selectedWarehouseId = null;
+        _selOzon = _selWb = _selOther = _selNone = true;
+        _marketplaces = null;
+        Navigate(_today.AddDays(-29), _today, null);
+    }
+
     private void Navigate(DateOnly from, DateOnly to, int? warehouseId)
     {
         var url = $"/?from={Fmt.Iso(from)}&to={Fmt.Iso(to)}";
         if (warehouseId is int id)
             url += $"&warehouseId={id}";
+        var mp = BuildMpQuery();
+        if (!string.IsNullOrEmpty(mp))
+            url += $"&mp={Uri.EscapeDataString(mp)}";
         Nav.NavigateTo(url);
+    }
+
+    private string? BuildMpQuery()
+    {
+        var parts = new List<string>();
+        if (_selOzon) parts.Add("Ozon");
+        if (_selWb) parts.Add("Wildberries");
+        if (_selOther) parts.Add("Other");
+        if (_selNone) parts.Add("None");
+        if (parts.Count == 4) return null;
+        if (parts.Count == 0) return "Ozon,Wildberries,Other,None";
+        return string.Join(",", parts);
+    }
+
+    private void ApplyMarketplaceQuery()
+    {
+        if (string.IsNullOrWhiteSpace(MpQuery))
+        {
+            _selOzon = _selWb = _selOther = _selNone = true;
+            _marketplaces = null;
+            return;
+        }
+        var parts = MpQuery.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        _selOzon = parts.Contains("Ozon");
+        _selWb = parts.Contains("Wildberries");
+        _selOther = parts.Contains("Other");
+        _selNone = parts.Contains("None");
+        _marketplaces = BuildSelectedMarketplaces();
+    }
+
+    private List<Marketplace?>? BuildSelectedMarketplaces()
+    {
+        var result = new List<Marketplace?>();
+        if (_selOzon) result.Add(Marketplace.Ozon);
+        if (_selWb) result.Add(Marketplace.Wildberries);
+        if (_selOther) result.Add(Marketplace.Other);
+        if (_selNone) result.Add(null);
+        return result.Count == 4 || result.Count == 0 ? null : result;
+    }
+
+    private async Task SetTopSortAsync(bool byProfit)
+    {
+        _topByProfit = byProfit;
+        if (_data is not null)
+            _topProducts = await Reports.GetTopProductsAsync(_from, _to, _warehouseId, 5, _topByProfit, _marketplaces);
+        StateHasChanged();
     }
 
     private string DrillUrl(string metric)
@@ -234,8 +564,85 @@ else
         var url = $"/dashboard/details/{metric}?from={Fmt.Iso(_data.From)}&to={Fmt.Iso(_data.To)}";
         if (_data.WarehouseId is int id)
             url += $"&warehouseId={id}";
+        var mp = BuildMpQuery();
+        if (!string.IsNullOrEmpty(mp))
+            url += $"&mp={Uri.EscapeDataString(mp)}";
         return url;
     }
+
+    private string DrillUrlForMp(string metric, Marketplace? marketplace)
+    {
+        if (_data is null) return "/";
+        var url = $"/dashboard/details/{metric}?from={Fmt.Iso(_data.From)}&to={Fmt.Iso(_data.To)}";
+        if (_data.WarehouseId is int id)
+            url += $"&warehouseId={id}";
+        url += $"&mp={(marketplace is null ? "None" : marketplace.ToString())}";
+        return url;
+    }
+
+    private string ExpensesUrl(Marketplace? marketplace)
+    {
+        var url = $"/expenses?from={Fmt.Iso(_from)}&to={Fmt.Iso(_to)}";
+        if (marketplace is not null)
+            url += $"&marketplace={marketplace}";
+        else if (_marketplaces is { Count: 1 } single && single[0] is Marketplace onlyMp)
+            url += $"&marketplace={onlyMp}";
+        else if (_marketplaces is { Count: 1 } singleNull && singleNull[0] is null)
+            url += "&marketplace=None";
+        return url;
+    }
+
+    private string ExpensesUrlForMp(Marketplace? marketplace)
+    {
+        var mp = marketplace is null ? "None" : marketplace.ToString();
+        return $"/expenses?from={Fmt.Iso(_from)}&to={Fmt.Iso(_to)}&marketplace={mp}";
+    }
+
+    private static string? DeltaText(decimal cur, decimal prev, bool goodWhenUp)
+    {
+        if (prev == 0m) return null;
+        var pct = (cur - prev) / prev * 100m;
+        return Fmt.Num(Math.Abs(pct), "0.#") + " %";
+    }
+
+    private static string DeltaTone(decimal cur, decimal prev, bool goodWhenUp)
+    {
+        if (prev == 0m) return "flat";
+        var pct = (cur - prev) / prev * 100m;
+        if (Math.Abs(pct) < 0.05m) return "flat";
+        var up = pct > 0m;
+        return up == goodWhenUp ? "up" : "down";
+    }
+
+    private static string? MarginDelta(DashboardData d, DashboardData? prev)
+    {
+        if (prev is null) return null;
+        var delta = d.MarginPercent - prev.MarginPercent;
+        return Fmt.Num(Math.Abs(delta), "0.#") + " п.п.";
+    }
+
+    private static string MarginDeltaTone(DashboardData d, DashboardData? prev)
+    {
+        if (prev is null) return "flat";
+        var delta = d.MarginPercent - prev.MarginPercent;
+        if (Math.Abs(delta) < 0.05m) return "flat";
+        return delta > 0m ? "up" : "down";
+    }
+
+    private static (string Glyph, string Color) DocGlyph(DocumentType type) => type switch
+    {
+        DocumentType.Sale => ("sale", "blue"),
+        DocumentType.Receipt => ("receipt", "green"),
+        DocumentType.WriteOff => ("writeoff", "red"),
+        DocumentType.Capitalization => ("cap", "violet"),
+        DocumentType.Transfer => ("move", "teal"),
+        _ => ("issue", "amber")
+    };
+
+    private static string FormatQuantityByUnit(IReadOnlyList<QuantityByUnit> quantities) =>
+        quantities.Count == 0
+            ? "0"
+            : string.Join(" · ", quantities.Select(q => $"{Fmt.Qty(q.Quantity)} {q.ShortName}"));
 
     private static DateOnly? ParseIso(string? value) =>
         DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)

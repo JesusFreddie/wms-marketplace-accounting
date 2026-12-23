@@ -8,7 +8,7 @@
 <div class="page-head">
     <div>
         <h1>Регистр движений</h1>
-        <p class="muted">StockMovement — единственный источник истины по остаткам и себестоимости. Сторно-движения ссылаются на исходные.</p>
+        <p class="muted">Остатки и себестоимость рассчитываются по движениям документов.</p>
     </div>
 </div>
 
@@ -64,6 +64,7 @@
     }
     else
     {
+        var summary = ReportService.SummarizeMovements(_rows);
         <div class="table-wrap">
             <table class="table">
                 <thead>
@@ -75,23 +76,49 @@
                         <th>Товар</th>
                         <th>Партия</th>
                         <th class="num">Количество</th>
-                        <th class="num">Сумма</th>
+                        <th class="num">Себестоимость</th>
+                        <th class="num">Выручка</th>
+                        <th class="num">Маржа</th>
                         <th>Создано</th>
                     </tr>
                 </thead>
                 <tbody>
                     @foreach (var m in _rows)
                     {
-                        <tr class="@(m.IsReversal ? "row-reversal" : string.Empty)">
+                        <tr id="@($"movement-{m.Id}")" class="@(m.IsReversal ? "row-reversal" : string.Empty)">
                             <td class="nowrap">@Fmt.Date(m.DocDate)</td>
                             <td class="nowrap">
-                                <a href="@($"/documents/{m.DocType}/{m.DocumentId}")">@m.DocType.ToTitle() № @m.DocumentNumber</a>
-                            </td>
-                            <td class="nowrap">
-                                @m.DocType.ToTitle()
                                 @if (m.IsReversal)
                                 {
-                                    <span class="badge badge-reversed">сторно</span>
+                                    <a href="@MovementLink(m.ReversalOfMovementId, m)">Сторно к движению #@m.ReversalOfMovementId</a>
+                                    <div class="cell-sub">
+                                        <a href="@($"/documents/{m.DocType}/{m.DocumentId}")">@m.DocType.ToTitle() № @m.DocumentNumber</a>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <a href="@($"/documents/{m.DocType}/{m.DocumentId}")">@m.DocType.ToTitle() № @m.DocumentNumber</a>
+                                    @if (m.IsReversed)
+                                    {
+                                        <div class="cell-sub">
+                                            <span class="badge badge-reversed">сторнировано</span>
+                                            <a href="@MovementLink(m.ReversedByMovementId, m)">сторно #@m.ReversedByMovementId</a>
+                                        </div>
+                                    }
+                                }
+                            </td>
+                            <td class="nowrap">
+                                @if (m.IsReversal)
+                                {
+                                    <span class="badge badge-reversed">Сторно</span>
+                                }
+                                else
+                                {
+                                    @m.DocType.ToTitle()
+                                    @if (m.IsReversed)
+                                    {
+                                        <span class="badge badge-reversed">сторнировано</span>
+                                    }
                                 }
                             </td>
                             <td>@m.WarehouseName</td>
@@ -102,15 +129,52 @@
                             <td>
                                 @if (m.LotId is int lotId)
                                 {
-                                    <a href="@($"/lots/{lotId}")">№@lotId</a>
+                                    <a href="@($"/lots/{lotId}")">№@(m.LotNumber ?? lotId)</a>
+                                }
+                                else if (m.Allocations.Count > 0)
+                                {
+                                    <div class="alloc-list">
+                                        @foreach (var a in m.Allocations)
+                                        {
+                                            <div class="alloc-item @(a.IsReversal ? "alloc-reversal" : string.Empty)">
+                                                <a href="@($"/lots/{a.LotId}")">Партия №@a.LotNumber</a>
+                                                от @Fmt.Date(a.LotDocDate):
+                                                @Fmt.Qty(a.Quantity) @m.UnitShortName × @Fmt.Money(a.UnitCost)
+                                                = <strong>@Fmt.Money(a.Amount)</strong>
+                                            </div>
+                                        }
+                                        <div class="cell-sub">
+                                            Итого по партиям: <strong>@Fmt.Money(m.Allocations.Sum(a => a.Amount))</strong>
+                                        </div>
+                                    </div>
                                 }
                                 else
                                 {
-                                    <span class="muted">по партиям</span>
+                                    <span class="muted">@(m.IsReversal ? "—" : "по партиям")</span>
                                 }
                             </td>
                             <td class="num nowrap @(m.Quantity < 0 ? "neg" : "pos")">@Fmt.QtySigned(m.Quantity) @m.UnitShortName</td>
                             <td class="num nowrap @(m.Amount < 0 ? "neg" : "pos")">@Fmt.MoneySigned(m.Amount)</td>
+                            <td class="num nowrap">
+                                @if (!m.IsReversal && m.Revenue is decimal revenue)
+                                {
+                                    @Fmt.Money(revenue)
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
+                            <td class="num nowrap">
+                                @if (MarginFor(m) is decimal margin)
+                                {
+                                    <span class="@(margin < 0 ? "neg" : "pos")">@Fmt.Percent(margin)</span>
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
                             <td class="nowrap">@Fmt.When(m.CreatedAt)</td>
                         </tr>
                     }
@@ -118,8 +182,9 @@
                 <tfoot>
                     <tr>
                         <td colspan="6">Итого за период</td>
-                        <td class="num">@Fmt.Qty(_rows.Sum(r => r.Quantity))</td>
-                        <td class="num">@Fmt.MoneySigned(_rows.Sum(r => r.Amount))</td>
+                        <td class="num nowrap">@FormatQuantityByUnit(summary.QuantityByUnit)</td>
+                        <td class="num nowrap">@Fmt.MoneySigned(summary.BalanceAmount)</td>
+                        <td colspan="2"></td>
                         <td></td>
                     </tr>
                 </tfoot>
@@ -127,8 +192,14 @@
         </div>
         <div class="table-summary">
             <span>Движений: <strong>@_rows.Count</strong></span>
-            <span>Приход по стоимости: <strong class="pos">@Fmt.Money(_rows.Where(r => r.Amount > 0).Sum(r => r.Amount))</strong></span>
-            <span>Расход по стоимости: <strong class="neg">@Fmt.Money(_rows.Where(r => r.Amount < 0).Sum(r => r.Amount))</strong></span>
+            <span>Приход по стоимости: <strong class="pos">@Fmt.MoneySigned(summary.InflowAmount)</strong></span>
+            <span>Расход по стоимости: <strong class="neg">@Fmt.MoneySigned(summary.OutflowAmount)</strong></span>
+            @if (summary.ReversalInflowAmount != 0m || summary.ReversalOutflowAmount != 0m)
+            {
+                <span>Сторно: приход <strong class="pos">@Fmt.MoneySigned(summary.ReversalInflowAmount)</strong></span>
+                <span>Сторно: расход <strong class="neg">@Fmt.MoneySigned(summary.ReversalOutflowAmount)</strong></span>
+            }
+            <span>Сальдо: <strong>@Fmt.MoneySigned(summary.BalanceAmount)</strong></span>
         </div>
     }
 </section>
@@ -200,6 +271,35 @@
         if (warehouseId is int wid) query.Add($"warehouseId={wid}");
         if (docType is DocumentType dt) query.Add($"docType={dt}");
         Nav.NavigateTo("/movements?" + string.Join("&", query));
+    }
+
+    private static string FormatQuantityByUnit(IReadOnlyList<QuantityByUnit> quantities) =>
+        quantities.Count == 0
+            ? "—"
+            : string.Join(" · ", quantities.Select(q => $"{Fmt.Qty(q.Quantity)} {q.ShortName}"));
+
+    private static decimal? MarginFor(MovementListItem m)
+    {
+        if (m.IsReversal || m.DocType != DocumentType.Sale)
+            return null;
+        if (m.Revenue is not decimal revenue || revenue == 0m)
+            return null;
+        var cost = -m.Amount;
+        return (revenue - cost) / revenue * 100m;
+    }
+
+    private static string MovementLink(int? movementId, MovementListItem m)
+    {
+        if (movementId is not int id)
+            return "#";
+
+        var query = new List<string>
+        {
+            $"from={Fmt.Iso(m.DocDate)}",
+            $"to={Fmt.Iso(m.DocDate)}",
+            $"docType={m.DocType}"
+        };
+        return $"/movements?{string.Join("&", query)}#movement-{id}";
     }
 
     private static DateOnly? ParseIso(string? value) =>

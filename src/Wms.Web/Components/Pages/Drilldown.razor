@@ -45,7 +45,7 @@ else
                 <div class="mini-stat"><span>Выручка</span><strong>@Fmt.Money(rev)</strong></div>
                 <div class="mini-stat"><span>Себестоимость</span><strong>@Fmt.Money(cost)</strong></div>
                 <div class="mini-stat"><span>Валовая прибыль</span><strong>@Fmt.Money(profit)</strong></div>
-                <div class="mini-stat"><span>Маржинальность</span><strong>@Fmt.Percent(r.TotalIsPercent ? r.Total : (rev == 0m ? 0m : profit / rev * 100m))</strong></div>
+                <div class="mini-stat"><span>Маржинальность</span><strong>@(r.TotalIsPercent ? Fmt.Percent(r.Total) : Fmt.PercentOrDash(r.TotalMarginPercent ?? (rev == 0m ? null : profit / rev * 100m)))</strong></div>
             </div>
         }
     </section>
@@ -85,7 +85,7 @@ else
                             {
                                 <th>Операция</th>
                                 <th class="num">Кол-во</th>
-                                <th class="num">Сумма</th>
+                                <th class="num">@AmountColumnTitle(r)</th>
                                 <th>Примечание</th>
                             }
                         </tr>
@@ -100,6 +100,10 @@ else
                                     {
                                         <a href="@($"/documents/{docType}/{docId}")">@(row.DocumentNumber ?? $"#{docId}")</a>
                                     }
+                                    else if (row.ExpenseEntryId is int expenseId)
+                                    {
+                                        <a href="@($"/expenses?from={Fmt.Iso(row.DocDate)}&to={Fmt.Iso(row.DocDate)}&entry={expenseId}")">Затрата #@expenseId</a>
+                                    }
                                     else
                                     {
                                         <span>—</span>
@@ -112,7 +116,7 @@ else
                                 </td>
                                 @if (r.ShowProfitColumns)
                                 {
-                                    <td class="num">@Fmt.Qty(row.Quantity) @row.UnitShortName</td>
+                                    <td class="num">@(row.Quantity == 0m && string.IsNullOrEmpty(row.UnitShortName) ? "—" : $"{Fmt.Qty(row.Quantity)} {row.UnitShortName}")</td>
                                     <td class="num">@Fmt.Money(row.Revenue ?? 0m)</td>
                                     <td class="num">@Fmt.Money(row.Cost ?? 0m)</td>
                                     <td class="num @(row.Profit < 0 ? "neg" : string.Empty)">@Fmt.Money(row.Profit ?? 0m)</td>
@@ -122,7 +126,7 @@ else
                                 else
                                 {
                                     <td>@row.Operation</td>
-                                    <td class="num">@Fmt.Qty(row.Quantity) @row.UnitShortName</td>
+                                    <td class="num">@(row.Quantity == 0m && string.IsNullOrEmpty(row.UnitShortName) ? "—" : $"{Fmt.Qty(row.Quantity)} {row.UnitShortName}")</td>
                                     <td class="num @(row.Amount < 0 ? "neg" : string.Empty)">@Fmt.Money(row.Amount)</td>
                                     <td>
                                         @if ((r.Metric == DrilldownMetrics.Cogs || r.Metric == DrilldownMetrics.InventoryValue) && row.LotId is int lotId)
@@ -143,17 +147,17 @@ else
                             <td colspan="4">Итого</td>
                             @if (r.ShowProfitColumns)
                             {
-                                <td></td>
+                                <td class="num">@FormatQuantityByUnit(r.QuantityByUnit)</td>
                                 <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Revenue ?? 0m))</td>
                                 <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Cost ?? 0m))</td>
                                 <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Profit ?? 0m))</td>
-                                <td class="num">@Fmt.Percent(r.Total)</td>
+                                <td class="num">@(r.TotalIsPercent ? Fmt.Percent(r.Total) : Fmt.PercentOrDash(r.TotalMarginPercent))</td>
                                 <td></td>
                             }
                             else
                             {
                                 <td></td>
-                                <td class="num">@Fmt.Qty(r.Rows.Sum(x => x.Quantity))</td>
+                                <td class="num">@FormatQuantityByUnit(r.QuantityByUnit)</td>
                                 <td class="num">@FormatTotal(r)</td>
                                 <td></td>
                             }
@@ -170,12 +174,14 @@ else
     [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
     [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
     [SupplyParameterFromQuery(Name = "warehouseId")] public int? WarehouseIdQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "mp")] public string? MpQuery { get; set; }
 
     private DrilldownResult? _result;
     private string? _error;
     private DateOnly _from;
     private DateOnly _to;
     private int? _warehouseId;
+    private List<Marketplace?>? _marketplaces;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -185,10 +191,11 @@ else
         _to = ParseIso(ToQuery) ?? today;
         if (_from > _to) (_from, _to) = (_to, _from);
         _warehouseId = WarehouseIdQuery;
+        _marketplaces = ParseMarketplaces(MpQuery);
 
         try
         {
-            _result = await Reports.GetDrilldownAsync(Metric, _from, _to, _warehouseId);
+            _result = await Reports.GetDrilldownAsync(Metric, _from, _to, _warehouseId, _marketplaces);
         }
         catch (Exception ex)
         {
@@ -202,7 +209,25 @@ else
         var url = $"/?from={Fmt.Iso(_from)}&to={Fmt.Iso(_to)}";
         if (_warehouseId is int id)
             url += $"&warehouseId={id}";
+        if (!string.IsNullOrWhiteSpace(MpQuery))
+            url += $"&mp={Uri.EscapeDataString(MpQuery)}";
         return url;
+    }
+
+    private static List<Marketplace?>? ParseMarketplaces(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+            return null;
+        var parts = query.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var result = new List<Marketplace?>();
+        foreach (var part in parts)
+        {
+            if (part.Equals("None", StringComparison.OrdinalIgnoreCase))
+                result.Add(null);
+            else if (Enum.TryParse<Marketplace>(part, true, out var mp))
+                result.Add(mp);
+        }
+        return result.Count == 0 ? null : result;
     }
 
     private static string PeriodLabel(DrilldownResult r)
@@ -212,13 +237,30 @@ else
         return $"Период: {Fmt.Date(r.From)} — {Fmt.Date(r.To)}";
     }
 
+    private static string AmountColumnTitle(DrilldownResult r) => r.Metric switch
+    {
+        DrilldownMetrics.Cogs => "Себестоимость",
+        DrilldownMetrics.WriteOff or DrilldownMetrics.Issue or DrilldownMetrics.Capitalization or DrilldownMetrics.Receipts => "Стоимость",
+        DrilldownMetrics.InventoryQuantity => "Стоимость запасов",
+        DrilldownMetrics.VariableExpenses or DrilldownMetrics.IndirectExpenses => "Сумма затраты",
+        DrilldownMetrics.ContributionProfit or DrilldownMetrics.NetProfit => "Влияние на прибыль",
+        _ => "Стоимость"
+    };
+
     private static string FormatTotal(DrilldownResult r)
     {
         if (r.TotalIsPercent)
             return Fmt.Percent(r.Total);
         if (r.Metric == DrilldownMetrics.InventoryQuantity)
-            return $"{Fmt.Qty(r.Total)} ед.";
+            return FormatQuantityByUnit(r.QuantityByUnit);
         return Fmt.Money(r.Total);
+    }
+
+    private static string FormatQuantityByUnit(IReadOnlyList<QuantityByUnit> quantities)
+    {
+        return quantities.Count == 0
+            ? "—"
+            : string.Join(" · ", quantities.Select(q => $"{Fmt.Qty(q.Quantity)} {q.ShortName}"));
     }
 
     private static DateOnly? ParseIso(string? value) =>

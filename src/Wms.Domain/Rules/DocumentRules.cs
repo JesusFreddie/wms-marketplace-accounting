@@ -65,6 +65,7 @@ public static class DocumentRules
             Enums.DocumentType.Sale => quantity * price,
             Enums.DocumentType.Issue => 0m,
             Enums.DocumentType.WriteOff => 0m,
+            Enums.DocumentType.Transfer => 0m,
             Enums.DocumentType.Capitalization when !returnToOriginalLot =>
                 ToStorageQuantity(quantity, conversionFactor) * price,
             Enums.DocumentType.Capitalization => 0m,

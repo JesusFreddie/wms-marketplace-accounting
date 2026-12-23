@@ -81,7 +81,7 @@
                 <tfoot>
                     <tr>
                         <td colspan="3">Итого</td>
-                        <td class="num">@Fmt.Qty(_rows.Sum(r => r.Quantity))</td>
+                        <td class="num nowrap">@FormatQuantityByUnit(ReportService.GroupQuantities(_rows.Select(r => new QuantityByUnit { UnitId = r.UnitId, OkeiCode = r.UnitOkeiCode, ShortName = r.UnitShortName, Quantity = r.Quantity })))</td>
                         <td class="num">@Fmt.Money(_rows.Sum(r => r.Amount))</td>
                         <td colspan="2"></td>
                     </tr>
@@ -128,4 +128,9 @@
             url += $"?warehouseId={id}";
         Nav.NavigateTo(url);
     }
+
+    private static string FormatQuantityByUnit(IReadOnlyList<QuantityByUnit> quantities) =>
+        quantities.Count == 0
+            ? "—"
+            : string.Join(" · ", quantities.Select(q => $"{Fmt.Qty(q.Quantity)} {q.ShortName}"));
 }

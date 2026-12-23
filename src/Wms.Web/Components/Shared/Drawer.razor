@@ -1,0 +1,91 @@
+@* Универсальная выезжающая панель: sticky-шапка, прокручиваемое тело, sticky-футер. *@
+@implements IAsyncDisposable
+@inject IJSRuntime JS
+
+<div class="drawer-backdrop @(IsOpen ? "open" : string.Empty)" data-drawer-id="@_drawerId" data-drawer-backdrop-id="@_drawerId" @onclick="RequestCloseAsync"></div>
+
+<aside @ref="_drawerRef"
+       class="drawer @(IsOpen ? "open" : string.Empty) @CssClass"
+       data-drawer-id="@_drawerId"
+       role="dialog"
+       aria-modal="true"
+       aria-labelledby="@_titleId"
+       aria-hidden="@(IsOpen ? "false" : "true")"
+       tabindex="-1">
+    <header class="drawer-head">
+        <div class="drawer-head-text">
+            <h2 id="@_titleId">@Title</h2>
+            @if (!string.IsNullOrEmpty(Subtitle))
+            {
+                <p class="drawer-sub">@Subtitle</p>
+            }
+        </div>
+        <button class="drawer-close" type="button" aria-label="Закрыть" data-drawer-close @onclick="RequestCloseAsync">✕</button>
+    </header>
+
+    <div class="drawer-body">
+        @ChildContent
+    </div>
+
+    @if (Footer is not null)
+    {
+        <footer class="drawer-foot">
+            @Footer
+        </footer>
+    }
+</aside>
+
+@code {
+    [Parameter] public bool IsOpen { get; set; }
+    [Parameter] public string Title { get; set; } = string.Empty;
+    [Parameter] public string? Subtitle { get; set; }
+    [Parameter] public string? CssClass { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+    [Parameter] public RenderFragment? Footer { get; set; }
+
+    private readonly string _drawerId = $"drawer-{Guid.NewGuid():N}";
+    private readonly string _titleId = $"drawer-title-{Guid.NewGuid():N}";
+    private ElementReference _drawerRef;
+    private bool _wasOpen;
+
+    private Task RequestCloseAsync() => OnClose.InvokeAsync();
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (_wasOpen && !IsOpen)
+        {
+            _wasOpen = false;
+            await JS.InvokeVoidAsync("wmsDrawer.deactivate", _drawerRef);
+        }
+
+        if (!IsOpen)
+            return;
+
+        if (!_wasOpen)
+        {
+            _wasOpen = true;
+            await JS.InvokeVoidAsync("wmsDrawer.activate", _drawerRef);
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("wmsDrawer.refresh", _drawerRef);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_wasOpen)
+        {
+            _wasOpen = false;
+            try
+            {
+                await JS.InvokeVoidAsync("wmsDrawer.deactivate", _drawerRef);
+            }
+            catch (JSDisconnectedException)
+            {
+                // Страница уже закрыта/отключена — снимать блокировку не с кого.
+            }
+        }
+    }
+}

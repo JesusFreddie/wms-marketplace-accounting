@@ -17,10 +17,13 @@ public static class DependencyInjection
         services.AddSingleton<IClock, SystemClock>();
 
         services.AddSingleton<CatalogService>();
+        services.AddSingleton<IProductSearchService, ProductSearchService>();
         services.AddSingleton<DocumentService>();
         services.AddSingleton<DocumentPostingService>();
         services.AddSingleton<DocumentQueryService>();
         services.AddSingleton<ReportService>();
+        services.AddSingleton<TransitService>();
+        services.AddSingleton<ExpenseService>();
 
         services.AddScoped<DemoDataSeeder>();
 

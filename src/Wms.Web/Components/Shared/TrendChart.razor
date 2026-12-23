@@ -54,6 +54,13 @@ else
         <div class="chart-wrap">
             <svg class="trend-chart" viewBox="0 0 @Width @Height" role="img"
                  aria-label="График выручки, себестоимости и валовой прибыли по периодам">
+                <defs>
+                    <linearGradient id="trend-area" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0" stop-color="var(--series-1)" stop-opacity=".18" />
+                        <stop offset="1" stop-color="var(--series-1)" stop-opacity="0" />
+                    </linearGradient>
+                </defs>
+
                 @* Горизонтальная сетка и подписи оси Y *@
                 @foreach (var tick in _ticks)
                 {
@@ -75,6 +82,12 @@ else
                     </g>
                 }
 
+                @* Область под выручкой *@
+                @if (Points.Count > 1)
+                {
+                    <path d="@AreaPath()" fill="url(#trend-area)" />
+                }
+
                 @* Линии серий *@
                 @foreach (var series in Series)
                 {
@@ -90,7 +103,7 @@ else
                     @foreach (var series in Series)
                     {
                         <circle cx="@Fmt.Svg(X(last))" cy="@Fmt.Svg(Y(series.Value(Points[last])))" r="4.5"
-                                fill="@series.CssVar" stroke="var(--surface-1)" stroke-width="2" />
+                                fill="@series.CssVar" stroke="var(--surface)" stroke-width="2" />
                     }
                 }
 
@@ -106,11 +119,11 @@ else
                         <line class="hover-line" x1="@Fmt.Svg(x)" x2="@Fmt.Svg(x)" y1="@Fmt.Svg(Top)" y2="@Fmt.Svg(Top + PlotHeight)"
                               stroke="var(--axis)" stroke-width="1" />
                         <circle class="hover-dot" cx="@Fmt.Svg(x)" cy="@Fmt.Svg(Y(p.Revenue))" r="4.5"
-                                fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2" />
+                                fill="var(--series-1)" stroke="var(--surface)" stroke-width="2" />
                         <circle class="hover-dot" cx="@Fmt.Svg(x)" cy="@Fmt.Svg(Y(p.Cogs))" r="4.5"
-                                fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2" />
+                                fill="var(--series-2)" stroke="var(--surface)" stroke-width="2" />
                         <circle class="hover-dot" cx="@Fmt.Svg(x)" cy="@Fmt.Svg(Y(p.GrossProfit))" r="4.5"
-                                fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2" />
+                                fill="var(--series-3)" stroke="var(--surface)" stroke-width="2" />
                         <title>@Tooltip(p)</title>
                     </g>
                 }
@@ -228,6 +241,17 @@ else
 
     private string PathPoints(SeriesDef series) =>
         string.Join(" ", Points.Select((p, i) => $"{Fmt.Svg(X(i))},{Fmt.Svg(Y(series.Value(p)))}"));
+
+    private string AreaPath()
+    {
+        var revenue = Series[0];
+        var first = $"M{Fmt.Svg(X(0))},{Fmt.Svg(Y(0))}";
+        var line = string.Join(" L", Points.Select((p, i) => $"{Fmt.Svg(X(i))},{Fmt.Svg(Y(revenue.Value(p)))}"));
+        var lastX = Fmt.Svg(X(Points.Count - 1));
+        var firstX = Fmt.Svg(X(0));
+        var bottom = Fmt.Svg(Y(0));
+        return $"{first} L{line} L{lastX},{bottom} L{firstX},{bottom} Z";
+    }
 
     private static string Tooltip(ChartPoint p) =>
         $"{p.FullLabel}\nВыручка: {Fmt.Money(p.Revenue)}\nСебестоимость: {Fmt.Money(p.Cogs)}\nВаловая прибыль: {Fmt.Money(p.GrossProfit)}";

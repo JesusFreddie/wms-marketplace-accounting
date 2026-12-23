@@ -1,0 +1,393 @@
+@page "/transit"
+@inject TransitService TransitSvc
+@inject CatalogService Catalog
+@inject DocumentPostingService Posting
+@inject NavigationManager Nav
+
+<PageTitle>В пути · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>В пути</h1>
+        <p class="muted">Товары в пути по документам прихода. Не входят в остатки и себестоимость до оприходования.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-ghost" href="/documents/Receipt">Приходы</a>
+    </div>
+</div>
+
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Склад назначения</label>
+            <select class="input" @bind="_warehouseId">
+                <option value="">Все склады</option>
+                @foreach (var w in _warehouses)
+                {
+                    <option value="@w.Id">@w.Name (@w.Code)</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Период по дате поставки</label>
+            <div class="date-range">
+                <input type="date" class="input" value="@Iso(_from)" @onchange="e => _from = ParseDate(e.Value?.ToString())" />
+                <span class="dash">—</span>
+                <input type="date" class="input" value="@Iso(_to)" @onchange="e => _to = ParseDate(e.Value?.ToString())" />
+            </div>
+        </div>
+        <div class="filter-group filter-check">
+            <label class="checkbox-line">
+                <input type="checkbox" @bind="_onlyOverdue" />
+                <span>Только просроченные</span>
+            </label>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-ghost" @onclick="ResetFiltersAsync">Сбросить</button>
+            <button type="button" class="btn btn-primary" @onclick="LoadAsync">Показать</button>
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_data is null)
+{
+    <div class="card"><div class="empty-state">Загрузка товаров в пути…</div></div>
+}
+else
+{
+    var data = _data;
+    if (data.Rows.Count == 0)
+    {
+        <section class="card">
+            <div class="empty-state">
+                <div class="empty-title">Сейчас товаров в пути нет</div>
+                <div>Проведите приход с типом «В пути» или измените фильтры.</div>
+            </div>
+        </section>
+    }
+    else
+    {
+        <div class="mini-stats transit-totals">
+            <div class="mini-stat">
+                <span>Товаров в пути</span>
+                <strong>@data.ProductsCount</strong>
+            </div>
+            <div class="mini-stat">
+                <span>Количество в пути</span>
+                <strong>@FormatQty(data.QuantityByUnit)</strong>
+            </div>
+            <div class="mini-stat">
+                <span>Сумма в пути</span>
+                <strong>@Fmt.Money(data.TotalAmount)</strong>
+            </div>
+            <div class="mini-stat">
+                <span>Ближайшая поставка</span>
+                <strong>@(data.NearestExpectedDeliveryDate is DateOnly nearest ? Fmt.Date(nearest) : "—")</strong>
+            </div>
+            <div class="mini-stat @(data.OverdueCount > 0 ? "mini-stat-overdue" : string.Empty)">
+                <span>Просрочено позиций</span>
+                <strong>@data.OverdueCount</strong>
+            </div>
+        </div>
+
+        <section class="card">
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Товар</th>
+                            <th>Склад назначения</th>
+                            <th class="num">Количество в пути</th>
+                            <th class="num">Сумма в пути</th>
+                            <th>Ближайшая поставка</th>
+                            <th class="num">Документов</th>
+                            <th>Статус</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in data.Rows)
+                        {
+                            <tr class="clickable-row @(row.IsOverdue ? "row-overdue" : string.Empty)"
+                                @onclick="() => OpenProduct(row.ProductId)">
+                                <td>
+                                    <div class="cell-title">@row.ProductName</div>
+                                    <div class="cell-sub">@row.Sku</div>
+                                </td>
+                                <td>@row.WarehouseLabel</td>
+                                <td class="num nowrap">@FormatQty(row.QuantityByUnit)</td>
+                                <td class="num nowrap">@Fmt.Money(row.Amount)</td>
+                                <td class="nowrap">@(row.NearestExpectedDeliveryDate is DateOnly nearestRow ? Fmt.Date(nearestRow) : "—")</td>
+                                <td class="num">@row.DocumentsCount</td>
+                                <td class="nowrap">
+                                    @if (row.IsOverdue)
+                                    {
+                                        <span class="badge badge-overdue">Просрочено</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-transit">В пути</span>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="table-summary">
+                <span>Показано товаров: <strong>@data.Rows.Count</strong></span>
+                <span>Сумма в пути: <strong>@Fmt.Money(data.TotalAmount)</strong></span>
+            </div>
+        </section>
+    }
+}
+
+<div class="drawer-backdrop @(_details is not null ? "open" : string.Empty)" @onclick="ClosePanel"></div>
+
+<aside class="drawer transit-drawer @(_details is not null ? "open" : string.Empty)"
+       role="dialog" aria-modal="true" aria-hidden="@(_details is null ? "true" : "false")">
+    @if (_details is not null)
+    {
+        var details = _details;
+        <header class="drawer-head">
+            <div>
+                <h2>@details.ProductName</h2>
+                <p class="drawer-sub">
+                    @details.Sku · итого в пути:
+                    <strong>@FormatQty(details.QuantityByUnit)</strong> · <strong>@Fmt.Money(details.TotalAmount)</strong>
+                </p>
+            </div>
+            <button class="drawer-close" type="button" aria-label="Закрыть" @onclick="ClosePanel">✕</button>
+        </header>
+
+        <div class="drawer-body">
+            @if (!string.IsNullOrEmpty(_panelError))
+            {
+                <div class="alert alert-error">@_panelError</div>
+            }
+            @if (!string.IsNullOrEmpty(_panelMessage))
+            {
+                <div class="alert alert-success">@_panelMessage</div>
+            }
+
+            <div class="drawer-section">
+                <p class="drawer-section-title">Документы прихода «в пути»</p>
+                @if (details.Documents.Count == 0)
+                {
+                    <div class="empty-state">Документов с этим товаром нет.</div>
+                }
+                else
+                {
+                    @foreach (var doc in details.Documents)
+                    {
+                        <div class="transit-doc-card @(doc.IsOverdue ? "overdue" : string.Empty)">
+                            <div class="transit-doc-head">
+                                <a class="doc-link" href="@($"/documents/Receipt/{doc.ReceiptId}")">@doc.ReceiptNumber</a>
+                                <span class="badge @StatusBadge(doc.Status)">@doc.Status.ToTitle()</span>
+                                @if (doc.IsOverdue)
+                                {
+                                    <span class="badge badge-overdue">Просрочено</span>
+                                }
+                            </div>
+                            <div class="transit-doc-line">
+                                <span class="muted">Дата документа</span>
+                                <span>@Fmt.Date(doc.DocDate)</span>
+                            </div>
+                            <div class="transit-doc-line">
+                                <span class="muted">Дата поставки</span>
+                                <span>@Fmt.Date(doc.ExpectedDeliveryDate)</span>
+                            </div>
+                            <div class="transit-doc-line">
+                                <span class="muted">Склад назначения</span>
+                                <span>@doc.WarehouseName</span>
+                            </div>
+                            <div class="transit-doc-line">
+                                <span class="muted">Количество</span>
+                                <span>@Fmt.Qty(doc.Quantity) @doc.UnitShortName</span>
+                            </div>
+                            <div class="transit-doc-line">
+                                <span class="muted">Цена</span>
+                                <span>@Fmt.Money(doc.Price)</span>
+                            </div>
+                            <div class="transit-doc-line">
+                                <span class="muted">Сумма</span>
+                                <span><strong>@Fmt.Money(doc.Amount)</strong></span>
+                            </div>
+
+                            @if (doc.Status == TransitStatus.InTransit)
+                            {
+                                @if (_arrivingItemId == doc.TransitItemId)
+                                {
+                                    <div class="transit-arrive-form">
+                                        <label class="filter-label">Фактическая дата поступления</label>
+                                        <div class="date-range">
+                                            <DateField @bind-Value="_arrivalDate" />
+                                            <button type="button" class="btn btn-primary btn-sm" disabled="@_busy"
+                                                    @onclick="() => ArriveItemAsync(doc)">Подтвердить</button>
+                                            <button type="button" class="btn btn-ghost btn-sm" disabled="@_busy"
+                                                    @onclick="CancelArrive">Отмена</button>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="transit-doc-actions">
+                                        <button type="button" class="btn btn-primary btn-sm" disabled="@_busy"
+                                                @onclick="() => OpenArrive(doc)">Оприходовать</button>
+                                    </div>
+                                }
+                            }
+                            else if (doc.ArrivedAt is DateTimeOffset arrivedAt)
+                            {
+                                <div class="cell-sub">Оприходовано @Fmt.When(arrivedAt)</div>
+                            }
+                        </div>
+                    }
+                }
+            </div>
+        </div>
+    }
+</aside>
+
+@code {
+    [SupplyParameterFromQuery(Name = "product")] public int? ProductQuery { get; set; }
+
+    private List<Warehouse> _warehouses = new();
+    private TransitPageData? _data;
+    private TransitProductDetails? _details;
+
+    private int? _warehouseId;
+    private bool _onlyOverdue;
+    private DateOnly? _from;
+    private DateOnly? _to;
+
+    private string? _error;
+    private string? _panelError;
+    private string? _panelMessage;
+    private int? _arrivingItemId;
+    private DateOnly _arrivalDate = DateOnly.FromDateTime(DateTime.Today);
+    private bool _busy;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        if (_warehouses.Count == 0)
+        {
+            try
+            {
+                _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            }
+            catch (Exception ex)
+            {
+                _error = ex.Message;
+            }
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _error = null;
+        try
+        {
+            _data = await TransitSvc.GetPageAsync(new TransitFilter(_warehouseId, _onlyOverdue, _from, _to));
+
+            if (ProductQuery is int productId)
+            {
+                _details = await TransitSvc.GetProductDetailsAsync(productId);
+            }
+            else
+            {
+                _details = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _details = null;
+        }
+    }
+
+    private async Task ResetFiltersAsync()
+    {
+        _warehouseId = null;
+        _onlyOverdue = false;
+        _from = null;
+        _to = null;
+        await LoadAsync();
+    }
+
+    private void OpenProduct(int productId)
+    {
+        _panelError = null;
+        _panelMessage = null;
+        _arrivingItemId = null;
+        Nav.NavigateTo($"/transit?product={productId}");
+    }
+
+    private void ClosePanel()
+    {
+        _panelError = null;
+        _panelMessage = null;
+        _arrivingItemId = null;
+        Nav.NavigateTo("/transit", replace: true);
+    }
+
+    private void OpenArrive(TransitDocumentRow doc)
+    {
+        _panelError = null;
+        _panelMessage = null;
+        _arrivingItemId = doc.TransitItemId;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _arrivalDate = today < doc.DocDate ? doc.DocDate : today;
+    }
+
+    private void CancelArrive()
+    {
+        _arrivingItemId = null;
+        _panelError = null;
+    }
+
+    private async Task ArriveItemAsync(TransitDocumentRow doc)
+    {
+        _busy = true;
+        _panelError = null;
+        _panelMessage = null;
+        var result = await Posting.ArriveTransitItemAsync(doc.TransitItemId, _arrivalDate);
+        _busy = false;
+        if (!result.IsSuccess)
+        {
+            _panelError = result.Error;
+            return;
+        }
+
+        _arrivingItemId = null;
+        _panelMessage = "Товар оприходован: созданы партия и движение прихода.";
+        await LoadAsync();
+    }
+
+    private static DateOnly? ParseDate(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+
+    private static string Iso(DateOnly? value) =>
+        value?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? string.Empty;
+
+    private static string FormatQty(IReadOnlyList<QuantityByUnit> quantities) =>
+        quantities.Count == 0
+            ? "—"
+            : string.Join(" · ", quantities.Select(q => $"{Fmt.Qty(q.Quantity)} {q.ShortName}"));
+
+    private static string StatusBadge(TransitStatus status) => status switch
+    {
+        TransitStatus.InTransit => "badge-transit",
+        TransitStatus.Arrived => "badge-posted",
+        _ => "badge-reversed"
+    };
+}
