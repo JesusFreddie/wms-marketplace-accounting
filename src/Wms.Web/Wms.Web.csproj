@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <RootNamespace>Wms.Web</RootNamespace>
+    <AssemblyName>Wms.Web</AssemblyName>
+    <UserSecretsId>wms-local-warehouse-accounting</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Wms.Application\Wms.Application.csproj" />
+    <ProjectReference Include="..\Wms.Domain\Wms.Domain.csproj" />
+    <ProjectReference Include="..\Wms.Infrastructure\Wms.Infrastructure.csproj" />
+  </ItemGroup>
+</Project>

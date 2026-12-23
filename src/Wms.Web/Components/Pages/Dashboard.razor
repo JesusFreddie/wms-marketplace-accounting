@@ -1,0 +1,244 @@
+@page "/"
+@inject ReportService Reports
+@inject CatalogService Catalog
+@inject NavigationManager Nav
+
+<PageTitle>Дашборд · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Дашборд собственника</h1>
+        <p class="muted">Ключевые показатели складской торговли. Каждый показатель раскрывается до операций и документов.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-ghost" href="/movements">Регистр движений</a>
+    </div>
+</div>
+
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group">
+            <span class="filter-label">Период</span>
+            <div class="chip-row">
+                <button type="button" class="chip @(IsPreset(7) ? "active" : string.Empty)" @onclick="() => ApplyPreset(7)">7 дней</button>
+                <button type="button" class="chip @(IsPreset(30) ? "active" : string.Empty)" @onclick="() => ApplyPreset(30)">30 дней</button>
+                <button type="button" class="chip @(IsPreset(90) ? "active" : string.Empty)" @onclick="() => ApplyPreset(90)">90 дней</button>
+                <button type="button" class="chip @(IsMonthToDate() ? "active" : string.Empty)" @onclick="ApplyMonthToDate">Этот месяц</button>
+            </div>
+        </div>
+        <div class="filter-group">
+            <label class="filter-label" for="dash-from">С</label>
+            <DateField @bind-Value="_from" />
+        </div>
+        <div class="filter-group">
+            <label class="filter-label" for="dash-to">По</label>
+            <DateField @bind-Value="_to" />
+        </div>
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Склад</label>
+            <select class="input" @bind="_selectedWarehouseId">
+                <option value="">Все склады</option>
+                @foreach (var w in _warehouses)
+                {
+                    <option value="@w.Id">@w.Name</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-primary" @onclick="ApplyCustom">Применить</button>
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_data is null)
+{
+    <div class="card"><div class="empty-state">Загрузка показателей…</div></div>
+}
+else
+{
+    var d = _data;
+    <div class="kpi-grid">
+        <StatCard Hero="true"
+                  Title="Выручка за период"
+                  Value="@Fmt.Money(d.Revenue)"
+                  Sub="@($"Валовая прибыль {Fmt.Money(d.GrossProfit)} · маржинальность {Fmt.Percent(d.MarginPercent)}")"
+                  Href="@DrillUrl(DrilldownMetrics.Revenue)" />
+        <StatCard Title="Валовая прибыль"
+                  Value="@Fmt.Money(d.GrossProfit)"
+                  Sub="Выручка минус себестоимость по FIFO"
+                  Href="@DrillUrl(DrilldownMetrics.GrossProfit)" />
+        <StatCard Title="Себестоимость продаж"
+                  Value="@Fmt.Money(d.Cogs)"
+                  Sub="Списано из партий по FIFO"
+                  Href="@DrillUrl(DrilldownMetrics.Cogs)" />
+        <StatCard Title="Маржинальность"
+                  Value="@Fmt.Percent(d.MarginPercent)"
+                  Sub="Валовая прибыль / выручка"
+                  Href="@DrillUrl(DrilldownMetrics.Margin)" />
+        <StatCard Title="Стоимость запасов"
+                  Value="@Fmt.Money(d.InventoryValue)"
+                  Sub="@($"На {Fmt.Date(d.To)} · {d.WarehouseLabel}")"
+                  Href="@DrillUrl(DrilldownMetrics.InventoryValue)" />
+        <StatCard Title="Количество запасов"
+                  Value="@($"{Fmt.Qty(d.InventoryQuantity)} ед.")"
+                  Sub="@($"В единицах хранения на {Fmt.Date(d.To)}")"
+                  Href="@DrillUrl(DrilldownMetrics.InventoryQuantity)" />
+        <StatCard Title="Списания"
+                  Value="@Fmt.Money(d.WriteOffCost)"
+                  Sub="Недостачи, бой, брак, порча, хознужды"
+                  Href="@DrillUrl(DrilldownMetrics.WriteOff)" />
+        <StatCard Title="Прочие выбытия"
+                  Value="@Fmt.Money(d.IssueCost)"
+                  Sub="Расход без выручки"
+                  Href="@DrillUrl(DrilldownMetrics.Issue)" />
+        <StatCard Title="Оприходования"
+                  Value="@Fmt.Money(d.CapitalizationAmount)"
+                  Sub="Излишки и возвраты в партии"
+                  Href="@DrillUrl(DrilldownMetrics.Capitalization)" />
+        <StatCard Title="Поступления (приход)"
+                  Value="@Fmt.Money(d.ReceiptAmount)"
+                  Sub="Закупка товара за период"
+                  Href="@DrillUrl(DrilldownMetrics.Receipts)" />
+    </div>
+
+    <div class="dash-columns">
+        <section class="card chart-card">
+            <div class="card-head">
+                <div>
+                    <h2>@d.ChartTitle</h2>
+                    <p class="muted">@d.ChartSubtitle</p>
+                </div>
+            </div>
+            <TrendChart Points="d.Chart" />
+        </section>
+
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Структура запасов</h2>
+                    <p class="muted">Стоимость на @Fmt.Date(d.To) · @d.WarehouseLabel</p>
+                </div>
+            </div>
+            @if (d.WarehouseStocks.Count == 0)
+            {
+                <div class="empty-state">Запасов нет.</div>
+            }
+            else
+            {
+                var maxStock = d.WarehouseStocks.Max(x => x.Amount);
+                @if (maxStock <= 0m) { maxStock = 1m; }
+                <div class="bar-list">
+                    @foreach (var item in d.WarehouseStocks)
+                    {
+                        var width = Math.Max(0m, item.Amount) / maxStock * 100m;
+                        <a class="bar-row" href="@($"/stock?warehouseId={item.WarehouseId}")">
+                            <div class="bar-row-head">
+                                <span class="bar-name">@item.WarehouseName</span>
+                                <span class="bar-value">@Fmt.Money(item.Amount)</span>
+                            </div>
+                            <div class="bar-track" aria-hidden="true">
+                                <div class="bar-fill" style="@($"width: {Fmt.StylePercent(width)}")"></div>
+                            </div>
+                            <div class="bar-sub">@Fmt.Qty(item.Quantity) ед. хранения</div>
+                        </a>
+                    }
+                </div>
+                <div class="card-foot">
+                    <a href="/stock">Все остатки <span aria-hidden="true">→</span></a>
+                </div>
+            }
+        </section>
+    </div>
+
+    <p class="page-note">
+        Показатели рассчитаны из регистра движений и проведённых документов. Сторнированные документы исключены из выручки,
+        а их движения взаимно погашены. Нажмите на карточку, чтобы открыть детализацию до операций.
+    </p>
+}
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "warehouseId")] public int? WarehouseIdQuery { get; set; }
+
+    private DateOnly _today;
+    private DateOnly _from;
+    private DateOnly _to;
+    private int? _warehouseId;
+    private int? _selectedWarehouseId;
+    private List<Warehouse> _warehouses = new();
+    private DashboardData? _data;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        _today = DateOnly.FromDateTime(DateTime.Today);
+        _from = ParseIso(FromQuery) ?? _today.AddDays(-29);
+        _to = ParseIso(ToQuery) ?? _today;
+        if (_from > _to) (_from, _to) = (_to, _from);
+        _warehouseId = WarehouseIdQuery;
+        _selectedWarehouseId = _warehouseId;
+
+        try
+        {
+            _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            _data = await Reports.GetDashboardAsync(_from, _to, _warehouseId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _data = null;
+        }
+    }
+
+    private bool IsPreset(int days) =>
+        _from == _today.AddDays(-(days - 1)) && _to == _today && _warehouseId == _selectedWarehouseId;
+
+    private bool IsMonthToDate()
+    {
+        var first = new DateOnly(_today.Year, _today.Month, 1);
+        return _from == first && _to == _today;
+    }
+
+    private void ApplyPreset(int days) =>
+        Navigate(_today.AddDays(-(days - 1)), _today, _selectedWarehouseId);
+
+    private void ApplyMonthToDate() =>
+        Navigate(new DateOnly(_today.Year, _today.Month, 1), _today, _selectedWarehouseId);
+
+    private void ApplyCustom()
+    {
+        var from = _from;
+        var to = _to;
+        if (from > to) (from, to) = (to, from);
+        Navigate(from, to, _selectedWarehouseId);
+    }
+
+    private void Navigate(DateOnly from, DateOnly to, int? warehouseId)
+    {
+        var url = $"/?from={Fmt.Iso(from)}&to={Fmt.Iso(to)}";
+        if (warehouseId is int id)
+            url += $"&warehouseId={id}";
+        Nav.NavigateTo(url);
+    }
+
+    private string DrillUrl(string metric)
+    {
+        if (_data is null) return "/";
+        var url = $"/dashboard/details/{metric}?from={Fmt.Iso(_data.From)}&to={Fmt.Iso(_data.To)}";
+        if (_data.WarehouseId is int id)
+            url += $"&warehouseId={id}";
+        return url;
+    }
+
+    private static DateOnly? ParseIso(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+}

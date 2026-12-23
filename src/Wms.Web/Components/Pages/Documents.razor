@@ -1,0 +1,181 @@
+@page "/documents/{Type}"
+@inject DocumentQueryService Queries
+
+<PageTitle>@(_docType?.PluralTitle() ?? "Документы") · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>@(_docType?.PluralTitle() ?? "Документы")</h1>
+        <p class="muted">@(_docType?.Description() ?? string.Empty)</p>
+    </div>
+    @if (_docType is not null)
+    {
+        <div class="page-actions">
+            <a class="btn btn-primary" href="@($"/documents/{_docType}/new")">＋ Создать</a>
+        </div>
+    }
+</div>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_docType is not null)
+{
+    <section class="card filter-card">
+        <div class="filter-row">
+            <div class="filter-group">
+                <label class="filter-label">Статус</label>
+                <select class="input" @bind="_statusFilter">
+                    <option value="all">Все документы</option>
+                    <option value="draft">Черновики</option>
+                    <option value="posted">Проведённые</option>
+                    <option value="reversed">Сторнированные</option>
+                </select>
+            </div>
+            <div class="filter-group filter-grow">
+                <label class="filter-label">Поиск</label>
+                <input class="input" placeholder="Номер, склад, комментарий…" @bind="_search" @bind:event="oninput" />
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
+        @if (_filtered.Count == 0)
+        {
+            <div class="empty-state">
+                <div class="empty-title">Документов нет</div>
+                <div>Измените фильтр или <a href="@($"/documents/{_docType}/new")">создайте первый документ</a>.</div>
+            </div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Номер</th>
+                            <th>Дата</th>
+                            <th>Склад</th>
+                            <th class="num">Строк</th>
+                            <th class="num">Сумма</th>
+                            <th>Статус</th>
+                            <th>Комментарий</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var d in _filtered)
+                        {
+                            <tr>
+                                <td class="nowrap">
+                                    <a class="doc-link" href="@($"/documents/{d.DocType}/{d.Id}")">@d.Number</a>
+                                </td>
+                                <td class="nowrap">@Fmt.Date(d.DocDate)</td>
+                                <td>@d.WarehouseName</td>
+                                <td class="num">@d.LinesCount</td>
+                                <td class="num">@Fmt.Money(d.TotalAmount)</td>
+                                <td class="nowrap">
+                                    @if (d.IsReversed)
+                                    {
+                                        <span class="badge badge-reversed">Сторнирован</span>
+                                    }
+                                    else if (d.Status == DocumentStatus.Draft)
+                                    {
+                                        <span class="badge badge-draft">Черновик</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-posted">Проведён</span>
+                                    }
+                                </td>
+                                <td>
+                                    @if (!string.IsNullOrEmpty(d.Extra))
+                                    {
+                                        <div>@d.Extra</div>
+                                    }
+                                    @if (!string.IsNullOrEmpty(d.Comment))
+                                    {
+                                        <div class="cell-sub">@d.Comment</div>
+                                    }
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+            <div class="table-summary">
+                <span>Показано документов: <strong>@_filtered.Count</strong> из @_docs.Count</span>
+                <span>Сумма показанных: <strong>@Fmt.Money(_filtered.Sum(d => d.TotalAmount))</strong></span>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public string Type { get; set; } = string.Empty;
+
+    private DocumentType? _docType;
+    private List<DocumentSummary> _docs = new();
+    private string _statusFilter = "all";
+    private string _search = string.Empty;
+    private string? _error;
+    private string? _loadedType;
+
+    private List<DocumentSummary> _filtered
+    {
+        get
+        {
+            IEnumerable<DocumentSummary> query = _docs;
+            query = _statusFilter switch
+            {
+                "draft" => query.Where(d => d.Status == DocumentStatus.Draft && !d.IsReversed),
+                "posted" => query.Where(d => d.Status == DocumentStatus.Posted && !d.IsReversed),
+                "reversed" => query.Where(d => d.IsReversed),
+                _ => query
+            };
+
+            var search = _search.Trim();
+            if (search.Length > 0)
+            {
+                query = query.Where(d =>
+                    d.Number.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    d.WarehouseName.Contains(search, StringComparison.OrdinalIgnoreCase) ||
+                    (d.Comment?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                    (d.Extra?.Contains(search, StringComparison.OrdinalIgnoreCase) ?? false));
+            }
+
+            return query.ToList();
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        if (!Enum.TryParse<DocumentType>(Type, ignoreCase: true, out var type) || !Enum.IsDefined(typeof(DocumentType), type))
+        {
+            _docType = null;
+            _docs = new List<DocumentSummary>();
+            _error = "Неизвестный тип документа.";
+            return;
+        }
+
+        if (_loadedType != type.ToString())
+        {
+            _loadedType = type.ToString();
+            _statusFilter = "all";
+            _search = string.Empty;
+        }
+
+        _docType = type;
+        try
+        {
+            _docs = await Queries.GetListAsync(type);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _docs = new List<DocumentSummary>();
+        }
+    }
+}

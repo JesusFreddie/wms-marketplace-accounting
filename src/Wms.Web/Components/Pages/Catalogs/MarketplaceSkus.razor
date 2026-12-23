@@ -1,0 +1,163 @@
+@page "/catalog/marketplace-skus"
+@inject CatalogService Catalog
+
+<PageTitle>SKU маркетплейсов · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>SKU маркетплейсов</h1>
+        <p class="muted">Соответствие внутреннего товара внешним артикулам площадок. Один товар может жить на разных площадках под разными номерами.</p>
+    </div>
+    <div class="page-actions">
+        <button type="button" class="btn btn-primary" @onclick="StartCreate">＋ Добавить SKU</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_editing is not null)
+{
+    var e = _editing;
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>@(e.Id is null ? "Новая привязка SKU" : $"Редактирование привязки #{e.Id}")</h2>
+                <p class="muted">Пара «площадка + внешний артикул» уникальна.</p>
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="form-field form-field-wide">
+                <label class="form-label">Товар</label>
+                <select class="input" @bind="e.ProductId">
+                    @foreach (var p in _products)
+                    {
+                        <option value="@p.Id">@p.Sku · @p.Name</option>
+                    }
+                </select>
+            </div>
+            <div class="form-field">
+                <label class="form-label">Площадка</label>
+                <select class="input" @bind="e.Marketplace">
+                    @foreach (var mp in Enum.GetValues<Marketplace>())
+                    {
+                        <option value="@mp">@mp.ToTitle()</option>
+                    }
+                </select>
+            </div>
+            <div class="form-field">
+                <label class="form-label">Внешний артикул</label>
+                <input class="input" @bind="e.ExternalSku" placeholder="OZ-1001" />
+            </div>
+        </div>
+        <div class="action-bar">
+            <button type="button" class="btn btn-primary" @onclick="SaveAsync">Сохранить</button>
+            <button type="button" class="btn btn-ghost" @onclick="CancelEdit">Отмена</button>
+        </div>
+    </section>
+}
+
+<section class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Товар</th>
+                    <th>Внутренний SKU</th>
+                    <th>Площадка</th>
+                    <th>Внешний артикул</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var item in _items)
+                {
+                    var product = _products.FirstOrDefault(p => p.Id == item.ProductId);
+                    <tr>
+                        <td>@(product?.Name ?? $"Товар #{item.ProductId}")</td>
+                        <td class="nowrap">@(product?.Sku ?? "—")</td>
+                        <td><span class="badge badge-neutral">@item.Marketplace.ToTitle()</span></td>
+                        <td class="nowrap"><strong>@item.ExternalSku</strong></td>
+                        <td class="nowrap"><button type="button" class="btn btn-sm btn-ghost" @onclick="() => StartEdit(item)">Изменить</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (_items.Count == 0)
+    {
+        <div class="empty-state">Привязок пока нет. Добавьте внешний артикул маркетплейса.</div>
+    }
+</section>
+
+@code {
+    private List<MarketplaceSku> _items = new();
+    private List<Product> _products = new();
+    private MarketplaceSkuInput? _editing;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _items = await Catalog.GetMarketplaceSkusAsync();
+        _products = await Catalog.GetProductsAsync();
+    }
+
+    private void StartCreate()
+    {
+        _message = null;
+        _error = null;
+        _editing = new MarketplaceSkuInput
+        {
+            ProductId = _products.FirstOrDefault()?.Id ?? 0,
+            Marketplace = Marketplace.Ozon
+        };
+    }
+
+    private void StartEdit(MarketplaceSku item)
+    {
+        _message = null;
+        _error = null;
+        _editing = new MarketplaceSkuInput
+        {
+            Id = item.Id,
+            ProductId = item.ProductId,
+            Marketplace = item.Marketplace,
+            ExternalSku = item.ExternalSku
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _editing = null;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_editing is null) return;
+        _error = null;
+        _message = null;
+        var result = await Catalog.SaveMarketplaceSkuAsync(_editing);
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            return;
+        }
+
+        _editing = null;
+        _message = "Привязка SKU сохранена.";
+        await LoadAsync();
+    }
+}

@@ -1,0 +1,228 @@
+@page "/dashboard/details/{Metric}"
+@inject ReportService Reports
+@inject NavigationManager Nav
+
+<PageTitle>@(_result?.Title ?? "Детализация") · WMS</PageTitle>
+
+@{
+    var backUrl = BackUrl();
+}
+
+<div class="page-head">
+    <div>
+        <a class="back-link" href="@backUrl">← К дашборду</a>
+        <h1>@(_result?.Title ?? "Детализация показателя")</h1>
+        @if (_result is not null)
+        {
+            <p class="muted">@_result.Description</p>
+        }
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+else if (_result is null)
+{
+    <div class="card"><div class="empty-state">Загрузка…</div></div>
+}
+else
+{
+    var r = _result;
+    <section class="card detail-summary">
+        <div class="detail-summary-main">
+            <div class="stat-label">Итог за период</div>
+            <div class="detail-total">@FormatTotal(r)</div>
+            <div class="muted">@PeriodLabel(r)</div>
+        </div>
+        @if (r.ShowProfitColumns)
+        {
+            var rev = r.Rows.Sum(x => x.Revenue ?? 0m);
+            var cost = r.Rows.Sum(x => x.Cost ?? 0m);
+            var profit = r.Rows.Sum(x => x.Profit ?? 0m);
+            <div class="mini-stats">
+                <div class="mini-stat"><span>Выручка</span><strong>@Fmt.Money(rev)</strong></div>
+                <div class="mini-stat"><span>Себестоимость</span><strong>@Fmt.Money(cost)</strong></div>
+                <div class="mini-stat"><span>Валовая прибыль</span><strong>@Fmt.Money(profit)</strong></div>
+                <div class="mini-stat"><span>Маржинальность</span><strong>@Fmt.Percent(r.TotalIsPercent ? r.Total : (rev == 0m ? 0m : profit / rev * 100m))</strong></div>
+            </div>
+        }
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>Операции</h2>
+                <p class="muted">Строк: @r.Rows.Count. Нажмите на номер документа, чтобы открыть его карточку.</p>
+            </div>
+        </div>
+
+        @if (r.Rows.Count == 0)
+        {
+            <div class="empty-state">За выбранный период операций нет.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Документ</th>
+                            <th>Склад</th>
+                            <th>Товар</th>
+                            @if (r.ShowProfitColumns)
+                            {
+                                <th class="num">Кол-во</th>
+                                <th class="num">Выручка</th>
+                                <th class="num">Себестоимость</th>
+                                <th class="num">Прибыль</th>
+                                <th class="num">Маржа</th>
+                                <th>Примечание</th>
+                            }
+                            else
+                            {
+                                <th>Операция</th>
+                                <th class="num">Кол-во</th>
+                                <th class="num">Сумма</th>
+                                <th>Примечание</th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var row in r.Rows)
+                        {
+                            <tr>
+                                <td class="nowrap">@Fmt.Date(row.DocDate)</td>
+                                <td class="nowrap">
+                                    @if (row.DocumentId is int docId && row.DocType is DocumentType docType)
+                                    {
+                                        <a href="@($"/documents/{docType}/{docId}")">@(row.DocumentNumber ?? $"#{docId}")</a>
+                                    }
+                                    else
+                                    {
+                                        <span>—</span>
+                                    }
+                                </td>
+                                <td>@row.WarehouseName</td>
+                                <td>
+                                    <div>@row.ProductName</div>
+                                    <div class="cell-sub">@row.Sku</div>
+                                </td>
+                                @if (r.ShowProfitColumns)
+                                {
+                                    <td class="num">@Fmt.Qty(row.Quantity) @row.UnitShortName</td>
+                                    <td class="num">@Fmt.Money(row.Revenue ?? 0m)</td>
+                                    <td class="num">@Fmt.Money(row.Cost ?? 0m)</td>
+                                    <td class="num @(row.Profit < 0 ? "neg" : string.Empty)">@Fmt.Money(row.Profit ?? 0m)</td>
+                                    <td class="num">@Fmt.Percent(row.MarginPercent ?? 0m)</td>
+                                    <td>@row.Note</td>
+                                }
+                                else
+                                {
+                                    <td>@row.Operation</td>
+                                    <td class="num">@Fmt.Qty(row.Quantity) @row.UnitShortName</td>
+                                    <td class="num @(row.Amount < 0 ? "neg" : string.Empty)">@Fmt.Money(row.Amount)</td>
+                                    <td>
+                                        @if ((r.Metric == DrilldownMetrics.Cogs || r.Metric == DrilldownMetrics.InventoryValue) && row.LotId is int lotId)
+                                        {
+                                            <a href="@($"/lots/{lotId}")">@row.Note</a>
+                                        }
+                                        else
+                                        {
+                                            @row.Note
+                                        }
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="4">Итого</td>
+                            @if (r.ShowProfitColumns)
+                            {
+                                <td></td>
+                                <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Revenue ?? 0m))</td>
+                                <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Cost ?? 0m))</td>
+                                <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Profit ?? 0m))</td>
+                                <td class="num">@Fmt.Percent(r.Total)</td>
+                                <td></td>
+                            }
+                            else
+                            {
+                                <td></td>
+                                <td class="num">@Fmt.Qty(r.Rows.Sum(x => x.Quantity))</td>
+                                <td class="num">@FormatTotal(r)</td>
+                                <td></td>
+                            }
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public string Metric { get; set; } = string.Empty;
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "warehouseId")] public int? WarehouseIdQuery { get; set; }
+
+    private DrilldownResult? _result;
+    private string? _error;
+    private DateOnly _from;
+    private DateOnly _to;
+    private int? _warehouseId;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        _from = ParseIso(FromQuery) ?? today.AddDays(-29);
+        _to = ParseIso(ToQuery) ?? today;
+        if (_from > _to) (_from, _to) = (_to, _from);
+        _warehouseId = WarehouseIdQuery;
+
+        try
+        {
+            _result = await Reports.GetDrilldownAsync(Metric, _from, _to, _warehouseId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _result = null;
+        }
+    }
+
+    private string BackUrl()
+    {
+        var url = $"/?from={Fmt.Iso(_from)}&to={Fmt.Iso(_to)}";
+        if (_warehouseId is int id)
+            url += $"&warehouseId={id}";
+        return url;
+    }
+
+    private static string PeriodLabel(DrilldownResult r)
+    {
+        if (r.Metric is DrilldownMetrics.InventoryValue or DrilldownMetrics.InventoryQuantity)
+            return $"Движения по {Fmt.Date(r.To)} включительно";
+        return $"Период: {Fmt.Date(r.From)} — {Fmt.Date(r.To)}";
+    }
+
+    private static string FormatTotal(DrilldownResult r)
+    {
+        if (r.TotalIsPercent)
+            return Fmt.Percent(r.Total);
+        if (r.Metric == DrilldownMetrics.InventoryQuantity)
+            return $"{Fmt.Qty(r.Total)} ед.";
+        return Fmt.Money(r.Total);
+    }
+
+    private static DateOnly? ParseIso(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+}

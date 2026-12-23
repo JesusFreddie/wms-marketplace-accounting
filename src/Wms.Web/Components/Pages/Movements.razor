@@ -1,0 +1,209 @@
+@page "/movements"
+@inject ReportService Reports
+@inject CatalogService Catalog
+@inject NavigationManager Nav
+
+<PageTitle>Движения · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Регистр движений</h1>
+        <p class="muted">StockMovement — единственный источник истины по остаткам и себестоимости. Сторно-движения ссылаются на исходные.</p>
+    </div>
+</div>
+
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group">
+            <label class="filter-label">С</label>
+            <DateField @bind-Value="_from" />
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">По</label>
+            <DateField @bind-Value="_to" />
+        </div>
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Склад</label>
+            <select class="input" @bind="_selectedWarehouseId">
+                <option value="">Все склады</option>
+                @foreach (var w in _warehouses)
+                {
+                    <option value="@w.Id">@w.Name</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group">
+            <label class="filter-label">Тип документа</label>
+            <select class="input" @bind="_selectedDocType">
+                <option value="">Все типы</option>
+                @foreach (var t in Enum.GetValues<DocumentType>())
+                {
+                    <option value="@t">@t.ToTitle()</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-primary" @onclick="ApplyFilter">Применить</button>
+            <button type="button" class="btn btn-ghost" @onclick="ApplyAllTime">За всё время</button>
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+<section class="card">
+    @if (_rows.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-title">Движений нет</div>
+            <div>Измените период или фильтры. Движения появляются только после проведения документов.</div>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Дата</th>
+                        <th>Документ</th>
+                        <th>Операция</th>
+                        <th>Склад</th>
+                        <th>Товар</th>
+                        <th>Партия</th>
+                        <th class="num">Количество</th>
+                        <th class="num">Сумма</th>
+                        <th>Создано</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var m in _rows)
+                    {
+                        <tr class="@(m.IsReversal ? "row-reversal" : string.Empty)">
+                            <td class="nowrap">@Fmt.Date(m.DocDate)</td>
+                            <td class="nowrap">
+                                <a href="@($"/documents/{m.DocType}/{m.DocumentId}")">@m.DocType.ToTitle() № @m.DocumentNumber</a>
+                            </td>
+                            <td class="nowrap">
+                                @m.DocType.ToTitle()
+                                @if (m.IsReversal)
+                                {
+                                    <span class="badge badge-reversed">сторно</span>
+                                }
+                            </td>
+                            <td>@m.WarehouseName</td>
+                            <td>
+                                <div>@m.ProductName</div>
+                                <div class="cell-sub">@m.Sku</div>
+                            </td>
+                            <td>
+                                @if (m.LotId is int lotId)
+                                {
+                                    <a href="@($"/lots/{lotId}")">№@lotId</a>
+                                }
+                                else
+                                {
+                                    <span class="muted">по партиям</span>
+                                }
+                            </td>
+                            <td class="num nowrap @(m.Quantity < 0 ? "neg" : "pos")">@Fmt.QtySigned(m.Quantity) @m.UnitShortName</td>
+                            <td class="num nowrap @(m.Amount < 0 ? "neg" : "pos")">@Fmt.MoneySigned(m.Amount)</td>
+                            <td class="nowrap">@Fmt.When(m.CreatedAt)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="6">Итого за период</td>
+                        <td class="num">@Fmt.Qty(_rows.Sum(r => r.Quantity))</td>
+                        <td class="num">@Fmt.MoneySigned(_rows.Sum(r => r.Amount))</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="table-summary">
+            <span>Движений: <strong>@_rows.Count</strong></span>
+            <span>Приход по стоимости: <strong class="pos">@Fmt.Money(_rows.Where(r => r.Amount > 0).Sum(r => r.Amount))</strong></span>
+            <span>Расход по стоимости: <strong class="neg">@Fmt.Money(_rows.Where(r => r.Amount < 0).Sum(r => r.Amount))</strong></span>
+        </div>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "from")] public string? FromQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "to")] public string? ToQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "warehouseId")] public int? WarehouseIdQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "docType")] public string? DocTypeQuery { get; set; }
+
+    private static readonly DateOnly AllTimeStart = new(2000, 1, 1);
+
+    private List<Warehouse> _warehouses = new();
+    private List<MovementListItem> _rows = new();
+    private DateOnly _today;
+    private DateOnly _from;
+    private DateOnly _to;
+    private int? _selectedWarehouseId;
+    private DocumentType? _selectedDocType;
+    private int? _appliedWarehouseId;
+    private DocumentType? _appliedDocType;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        _today = DateOnly.FromDateTime(DateTime.Today);
+        _from = ParseIso(FromQuery) ?? _today.AddDays(-29);
+        _to = ParseIso(ToQuery) ?? _today;
+        if (_from > _to) (_from, _to) = (_to, _from);
+
+        _appliedWarehouseId = WarehouseIdQuery;
+        _selectedWarehouseId = _appliedWarehouseId;
+
+        _appliedDocType = null;
+        if (Enum.TryParse<DocumentType>(DocTypeQuery, ignoreCase: true, out var parsedType) &&
+            Enum.IsDefined(typeof(DocumentType), parsedType))
+        {
+            _appliedDocType = parsedType;
+        }
+        _selectedDocType = _appliedDocType;
+
+        try
+        {
+            _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            _rows = await Reports.GetMovementsAsync(_from, _to, _appliedWarehouseId, _appliedDocType);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _rows = new List<MovementListItem>();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        var from = _from;
+        var to = _to;
+        if (from > to) (from, to) = (to, from);
+        Navigate(from, to, _selectedWarehouseId, _selectedDocType);
+    }
+
+    private void ApplyAllTime() =>
+        Navigate(AllTimeStart, _today, _selectedWarehouseId, _selectedDocType);
+
+    private void Navigate(DateOnly from, DateOnly to, int? warehouseId, DocumentType? docType)
+    {
+        var query = new List<string> { $"from={Fmt.Iso(from)}", $"to={Fmt.Iso(to)}" };
+        if (warehouseId is int wid) query.Add($"warehouseId={wid}");
+        if (docType is DocumentType dt) query.Add($"docType={dt}");
+        Nav.NavigateTo("/movements?" + string.Join("&", query));
+    }
+
+    private static DateOnly? ParseIso(string? value) =>
+        DateOnly.TryParseExact(value, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)
+            ? date
+            : null;
+}

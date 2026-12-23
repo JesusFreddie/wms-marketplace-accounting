@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>Wms.Domain</RootNamespace>
+    <AssemblyName>Wms.Domain</AssemblyName>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,234 @@
+@if (Points.Count == 0)
+{
+    <div class="empty-state">Нет данных за выбранный период.</div>
+}
+else
+{
+    <div class="chart-toolbar">
+        <div class="legend" aria-label="Легенда графика">
+            <span class="legend-item"><span class="legend-key legend-key-line" style="background: var(--series-1)"></span>Выручка</span>
+            <span class="legend-item"><span class="legend-key legend-key-line" style="background: var(--series-2)"></span>Себестоимость</span>
+            <span class="legend-item"><span class="legend-key legend-key-line" style="background: var(--series-3)"></span>Валовая прибыль</span>
+        </div>
+        <button type="button" class="btn btn-sm btn-ghost" @onclick="() => _showTable = !_showTable">
+            @(_showTable ? "Показать график" : "Показать таблицу")
+        </button>
+    </div>
+
+    @if (_showTable)
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Период</th>
+                        <th class="num">Выручка</th>
+                        <th class="num">Себестоимость</th>
+                        <th class="num">Валовая прибыль</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var p in Points)
+                    {
+                        <tr>
+                            <td>@p.FullLabel</td>
+                            <td class="num">@Fmt.Money(p.Revenue)</td>
+                            <td class="num">@Fmt.Money(p.Cogs)</td>
+                            <td class="num">@Fmt.Money(p.GrossProfit)</td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td>Итого</td>
+                        <td class="num">@Fmt.Money(Points.Sum(p => p.Revenue))</td>
+                        <td class="num">@Fmt.Money(Points.Sum(p => p.Cogs))</td>
+                        <td class="num">@Fmt.Money(Points.Sum(p => p.GrossProfit))</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    }
+    else
+    {
+        <div class="chart-wrap">
+            <svg class="trend-chart" viewBox="0 0 @Width @Height" role="img"
+                 aria-label="График выручки, себестоимости и валовой прибыли по периодам">
+                @* Горизонтальная сетка и подписи оси Y *@
+                @foreach (var tick in _ticks)
+                {
+                    var y = Y(tick);
+                    <g>
+                        <line x1="@Fmt.Svg(Left)" x2="@Fmt.Svg(Left + PlotWidth)" y1="@Fmt.Svg(y)" y2="@Fmt.Svg(y)"
+                              stroke="var(--grid)" stroke-width="1" />
+                        <text x="@Fmt.Svg(Left - 10)" y="@Fmt.Svg(y + 4)" text-anchor="end" class="axis-label">@Fmt.AxisTick(tick)</text>
+                    </g>
+                }
+                <line x1="@Fmt.Svg(Left)" x2="@Fmt.Svg(Left + PlotWidth)" y1="@Fmt.Svg(Top + PlotHeight)" y2="@Fmt.Svg(Top + PlotHeight)"
+                      stroke="var(--axis)" stroke-width="1" />
+
+                @* Подписи оси X (прореживаются, чтобы не наезжали друг на друга) *@
+                @foreach (var i in _xLabelIndices)
+                {
+                    <g>
+                        <text x="@Fmt.Svg(X(i))" y="@Fmt.Svg(Height - 14)" text-anchor="middle" class="axis-label">@Points[i].Label</text>
+                    </g>
+                }
+
+                @* Линии серий *@
+                @foreach (var series in Series)
+                {
+                    <polyline fill="none" stroke="@series.CssVar" stroke-width="2"
+                              stroke-linejoin="round" stroke-linecap="round"
+                              points="@PathPoints(series)" />
+                }
+
+                @* Концевые точки с кольцом цвета поверхности *@
+                @if (Points.Count > 0)
+                {
+                    var last = Points.Count - 1;
+                    @foreach (var series in Series)
+                    {
+                        <circle cx="@Fmt.Svg(X(last))" cy="@Fmt.Svg(Y(series.Value(Points[last])))" r="4.5"
+                                fill="@series.CssVar" stroke="var(--surface-1)" stroke-width="2" />
+                    }
+                }
+
+                @* Невидимые зоны наведения/фокуса по каждому периоду: подсказка содержит все серии *@
+                @for (var i = 0; i < Points.Count; i++)
+                {
+                    var p = Points[i];
+                    var x = X(i);
+                    var bandLeft = Left + BandWidth * i;
+                    <g class="chart-hover" tabindex="0">
+                        <rect x="@Fmt.Svg(bandLeft)" y="@Fmt.Svg(Top)" width="@Fmt.Svg(BandWidth)" height="@Fmt.Svg(PlotHeight)"
+                              fill="transparent" />
+                        <line class="hover-line" x1="@Fmt.Svg(x)" x2="@Fmt.Svg(x)" y1="@Fmt.Svg(Top)" y2="@Fmt.Svg(Top + PlotHeight)"
+                              stroke="var(--axis)" stroke-width="1" />
+                        <circle class="hover-dot" cx="@Fmt.Svg(x)" cy="@Fmt.Svg(Y(p.Revenue))" r="4.5"
+                                fill="var(--series-1)" stroke="var(--surface-1)" stroke-width="2" />
+                        <circle class="hover-dot" cx="@Fmt.Svg(x)" cy="@Fmt.Svg(Y(p.Cogs))" r="4.5"
+                                fill="var(--series-2)" stroke="var(--surface-1)" stroke-width="2" />
+                        <circle class="hover-dot" cx="@Fmt.Svg(x)" cy="@Fmt.Svg(Y(p.GrossProfit))" r="4.5"
+                                fill="var(--series-3)" stroke="var(--surface-1)" stroke-width="2" />
+                        <title>@Tooltip(p)</title>
+                    </g>
+                }
+            </svg>
+        </div>
+        <div class="chart-caption">Наведите курсор или переведите фокус на период, чтобы увидеть значения. Полные данные — в табличном виде.</div>
+    }
+}
+
+@code {
+    private const decimal Width = 760m;
+    private const decimal Height = 280m;
+    private const decimal Left = 70m;
+    private const decimal Right = 20m;
+    private const decimal Top = 18m;
+    private const decimal Bottom = 44m;
+    private const decimal PlotWidth = Width - Left - Right;
+    private const decimal PlotHeight = Height - Top - Bottom;
+
+    [Parameter] public List<ChartPoint> Points { get; set; } = new();
+
+    private bool _showTable;
+    private decimal _yMin;
+    private decimal _yMax;
+    private decimal _step = 1m;
+    private List<decimal> _ticks = new();
+    private List<int> _xLabelIndices = new();
+    private decimal BandWidth => PlotWidth / Math.Max(1, Points.Count);
+
+    private sealed record SeriesDef(string Name, string CssVar, Func<ChartPoint, decimal> Value);
+
+    private static readonly SeriesDef[] Series =
+    {
+        new("Выручка", "var(--series-1)", p => p.Revenue),
+        new("Себестоимость", "var(--series-2)", p => p.Cogs),
+        new("Валовая прибыль", "var(--series-3)", p => p.GrossProfit)
+    };
+
+    protected override void OnParametersSet()
+    {
+        PrepareScale();
+        PrepareXLabels();
+    }
+
+    private void PrepareScale()
+    {
+        _ticks = new List<decimal>();
+        var max = 0m;
+        var min = 0m;
+        foreach (var p in Points)
+        {
+            foreach (var s in Series)
+            {
+                var v = s.Value(p);
+                if (v > max) max = v;
+                if (v < min) min = v;
+            }
+        }
+
+        if (max == 0m && min == 0m)
+            max = 1m;
+
+        var rawStep = (max - min) / 4m;
+        if (rawStep <= 0m) rawStep = Math.Abs(max) / 4m;
+        if (rawStep <= 0m) rawStep = 1m;
+
+        _step = NiceStep(rawStep);
+        _yMax = Math.Ceiling(max / _step) * _step;
+        _yMin = min < 0m ? Math.Floor(min / _step) * _step : 0m;
+        if (_yMax <= _yMin) _yMax = _yMin + _step;
+
+        if ((_yMax - _yMin) / _step > 9m)
+            _step = NiceStep(_step * 2m);
+
+        for (var t = _yMin; t <= _yMax + _step / 100m; t += _step)
+            _ticks.Add(t);
+    }
+
+    private void PrepareXLabels()
+    {
+        _xLabelIndices = new List<int>();
+        var count = Points.Count;
+        if (count == 0) return;
+
+        var step = Math.Max(1, (count + 6) / 7);
+        for (var i = 0; i < count; i += step)
+            _xLabelIndices.Add(i);
+        if (_xLabelIndices[^1] != count - 1)
+        {
+            if (count > 1 && _xLabelIndices.Count > 1 && count - 1 - _xLabelIndices[^1] < step / 2)
+                _xLabelIndices[^1] = count - 1;
+            else
+                _xLabelIndices.Add(count - 1);
+        }
+    }
+
+    private static decimal NiceStep(decimal raw)
+    {
+        var magnitude = 1m;
+        while (raw >= magnitude * 10m) magnitude *= 10m;
+        while (raw < magnitude && magnitude > 1m) magnitude /= 10m;
+        var norm = raw / magnitude;
+        decimal nice = norm <= 1m ? 1m : norm <= 2m ? 2m : norm <= 5m ? 5m : 10m;
+        return nice * magnitude;
+    }
+
+    private decimal X(int index) => Left + BandWidth * (index + 0.5m);
+
+    private decimal Y(decimal value)
+    {
+        var range = _yMax - _yMin;
+        if (range == 0m) return Top + PlotHeight;
+        return Top + PlotHeight * (_yMax - value) / range;
+    }
+
+    private string PathPoints(SeriesDef series) =>
+        string.Join(" ", Points.Select((p, i) => $"{Fmt.Svg(X(i))},{Fmt.Svg(Y(series.Value(p)))}"));
+
+    private static string Tooltip(ChartPoint p) =>
+        $"{p.FullLabel}\nВыручка: {Fmt.Money(p.Revenue)}\nСебестоимость: {Fmt.Money(p.Cogs)}\nВаловая прибыль: {Fmt.Money(p.GrossProfit)}";
+}

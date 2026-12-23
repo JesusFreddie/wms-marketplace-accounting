@@ -1,0 +1,1606 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WMS · Дашборд собственника — дизайн-макет</title>
+<style>
+/* ============================================================
+   WMS — дизайн-макет (статическая пустышка)
+   Открывается в браузере без сборки. Данные демонстрационные.
+   ============================================================ */
+
+:root {
+  /* Палитра */
+  --bg: #f4f6fa;
+  --surface: #ffffff;
+  --surface-2: #f8fafc;
+  --text: #0f172a;
+  --muted: #5b6b82;
+  --faint: #8a97a8;
+  --border: #e6e9f0;
+  --border-strong: #d8dde8;
+
+  --primary: #2563eb;
+  --primary-hover: #1d4ed8;
+  --primary-soft: #eef4ff;
+  --primary-ring: rgba(37, 99, 235, .18);
+
+  --good: #059669;
+  --good-soft: #ecfdf5;
+  --warn: #d97706;
+  --warn-soft: #fffbeb;
+  --danger: #dc2626;
+  --danger-soft: #fef2f2;
+
+  --sidebar-bg: #0b1220;
+  --sidebar-2: #0f1b2e;
+  --sidebar-text: #94a3b8;
+  --sidebar-heading: #64748b;
+
+  /* Серии графиков */
+  --series-1: #2563eb;   /* выручка */
+  --series-2: #f97316;   /* себестоимость */
+  --series-3: #0d9488;   /* прибыль */
+  --series-4: #7c3aed;   /* запасы */
+
+  --radius: 14px;
+  --radius-sm: 10px;
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, .05);
+  --shadow: 0 1px 2px rgba(15, 23, 42, .04), 0 10px 30px rgba(15, 23, 42, .06);
+  --shadow-lg: 0 4px 10px rgba(15, 23, 42, .06), 0 24px 48px rgba(15, 23, 42, .12);
+
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--text);
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; padding: 0; background: var(--bg); -webkit-font-smoothing: antialiased; }
+
+a { color: var(--primary); text-decoration: none; }
+a:hover { color: var(--primary-hover); }
+
+h1, h2, h3 { color: #0b1220; margin: 0; }
+
+.num, .tabular { font-variant-numeric: tabular-nums; }
+.nowrap { white-space: nowrap; }
+.muted { color: var(--muted); }
+
+:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; border-radius: 8px; }
+
+::selection { background: var(--primary-soft); }
+
+/* ---------- Каркас ---------- */
+
+.app { display: flex; min-height: 100vh; }
+
+.sidebar {
+  width: 264px; flex: 0 0 264px;
+  position: sticky; top: 0; height: 100vh;
+  overflow-y: auto;
+  background: linear-gradient(180deg, var(--sidebar-bg) 0%, var(--sidebar-2) 100%);
+  color: var(--sidebar-text);
+  display: flex; flex-direction: column;
+  padding: 18px 14px 14px;
+  gap: 4px;
+}
+
+.brand {
+  display: flex; align-items: center; gap: 11px;
+  color: #fff; padding: 2px 8px 16px; text-decoration: none;
+}
+
+.brand-mark {
+  width: 40px; height: 40px; border-radius: 12px;
+  background: linear-gradient(135deg, #3b82f6, #1d4ed8);
+  display: inline-flex; align-items: center; justify-content: center;
+  color: #fff; box-shadow: 0 6px 18px rgba(37, 99, 235, .4);
+}
+.brand-mark svg { width: 22px; height: 22px; }
+
+.brand-text { display: flex; flex-direction: column; line-height: 1.15; }
+.brand-text strong { font-size: 18px; letter-spacing: .03em; font-weight: 700; }
+.brand-text small { font-size: 11px; color: #7e8ea8; letter-spacing: .02em; }
+
+.nav { display: flex; flex-direction: column; gap: 2px; }
+
+.nav-section {
+  font-size: 10.5px; text-transform: uppercase; letter-spacing: .11em;
+  color: var(--sidebar-heading); font-weight: 700;
+  margin: 18px 10px 6px;
+}
+
+.nav-link {
+  display: flex; align-items: center; gap: 11px;
+  padding: 8px 11px; border-radius: 10px;
+  color: var(--sidebar-text); font-weight: 500; font-size: 13.5px;
+  text-decoration: none;
+  transition: background .13s, color .13s;
+}
+.nav-link svg { width: 18px; height: 18px; flex: 0 0 18px; opacity: .9; }
+.nav-link:hover { background: rgba(255, 255, 255, .07); color: #fff; }
+
+.nav-link.active {
+  background: linear-gradient(90deg, rgba(37, 99, 235, .34), rgba(37, 99, 235, .10));
+  color: #fff; font-weight: 600;
+  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, .18);
+}
+
+.nav-badge {
+  margin-left: auto;
+  min-width: 20px; height: 20px; padding: 0 6px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, .18);
+  color: #cbd5e1; font-size: 11px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.nav-link.active .nav-badge { background: rgba(255, 255, 255, .16); color: #fff; }
+.nav-badge.is-warn { background: rgba(217, 119, 6, .25); color: #fbbf24; }
+
+.nav-row { display: flex; align-items: center; gap: 2px; }
+.nav-row .nav-link { flex: 1; min-width: 0; }
+.nav-add {
+  width: 22px; height: 22px; flex: 0 0 22px; border-radius: 6px; border: 0;
+  background: transparent; color: #8ea1bb;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer; font-size: 17px; line-height: 1; padding: 0;
+  opacity: .5; transition: opacity .13s, background .13s, color .13s;
+}
+.nav-row:hover .nav-add, .nav-add:focus-visible { opacity: 1; }
+.nav-add:hover { background: rgba(255, 255, 255, .12); color: #fff; }
+
+.sidebar-foot {
+  margin-top: auto; padding: 14px 10px 4px;
+  border-top: 1px solid rgba(255, 255, 255, .08);
+  font-size: 11.5px; color: #7e8ea8;
+  display: flex; align-items: center; gap: 9px;
+}
+.sidebar-foot svg { width: 15px; height: 15px; opacity: .8; }
+
+.status-dot {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #34d399; box-shadow: 0 0 0 3px rgba(52, 211, 153, .18);
+  flex: 0 0 8px;
+}
+
+.main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+
+/* ---------- Топбар ---------- */
+
+.topbar {
+  height: 62px; position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; justify-content: space-between; gap: 16px;
+  padding: 0 28px;
+  background: rgba(255, 255, 255, .86);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--border);
+}
+
+.breadcrumbs { display: flex; align-items: center; gap: 7px; font-size: 13px; color: var(--faint); }
+.breadcrumbs a { color: var(--muted); font-weight: 500; }
+.breadcrumbs a:hover { color: var(--text); }
+.breadcrumbs .sep { color: #c3cad6; }
+.breadcrumbs .current { color: var(--text); font-weight: 600; }
+
+.topbar-right { display: flex; align-items: center; gap: 10px; }
+
+.search {
+  position: relative; display: flex; align-items: center;
+}
+.search svg { position: absolute; left: 11px; width: 16px; height: 16px; color: var(--faint); pointer-events: none; }
+.search input {
+  width: 230px; height: 36px; padding: 0 12px 0 34px;
+  border: 1px solid var(--border-strong); border-radius: 10px;
+  background: var(--surface-2); color: var(--text); font: inherit; font-size: 13px;
+  outline: none; transition: border-color .13s, box-shadow .13s, width .18s;
+}
+.search input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); width: 280px; background: #fff; }
+
+.divider { width: 1px; height: 24px; background: var(--border-strong); }
+
+.icon-btn {
+  position: relative;
+  width: 36px; height: 36px; border-radius: 10px;
+  border: 1px solid var(--border-strong); background: #fff; color: var(--muted);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+  transition: background .13s, color .13s;
+}
+.icon-btn svg { width: 18px; height: 18px; }
+.icon-btn:hover { background: var(--surface-2); color: var(--text); }
+.icon-btn .dot {
+  position: absolute; top: 8px; right: 9px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--danger); box-shadow: 0 0 0 2px #fff;
+}
+
+.avatar {
+  width: 36px; height: 36px; border-radius: 10px;
+  background: linear-gradient(135deg, #7c3aed, #2563eb);
+  color: #fff; font-weight: 700; font-size: 13px;
+  display: inline-flex; align-items: center; justify-content: center;
+  cursor: pointer;
+}
+
+/* ---------- Кнопки ---------- */
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  padding: 9px 15px; border-radius: 10px; border: 1px solid transparent;
+  font: inherit; font-weight: 600; font-size: 13.5px; line-height: 1.2;
+  cursor: pointer; white-space: nowrap;
+  transition: background .13s, border-color .13s, color .13s, box-shadow .13s, transform .13s;
+}
+.btn svg { width: 16px; height: 16px; }
+.btn:active { transform: translateY(1px); }
+
+.btn-sm { padding: 7px 11px; font-size: 12.5px; border-radius: 9px; }
+
+.btn-primary { background: var(--primary); color: #fff; box-shadow: 0 1px 2px rgba(15, 23, 42, .1); }
+.btn-primary:hover { background: var(--primary-hover); color: #fff; }
+
+.btn-ghost { background: #fff; border-color: var(--border-strong); color: #344054; }
+.btn-ghost:hover { background: #f4f6fa; color: var(--text); }
+
+/* ---------- Контент ---------- */
+
+.content { width: 100%; max-width: 1480px; margin: 0 auto; padding: 26px 28px 52px; }
+
+.page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; margin-bottom: 18px; }
+.page-head h1 { font-size: 25px; letter-spacing: -.02em; line-height: 1.2; }
+.page-head .sub { margin: 5px 0 0; max-width: 780px; color: var(--muted); }
+.page-actions { display: flex; gap: 9px; }
+
+/* ---------- Карточки ---------- */
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow);
+}
+
+.card-pad { padding: 20px; }
+
+.card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 16px; }
+.card-head h2 { font-size: 16px; letter-spacing: -.01em; }
+.card-head p { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+
+.card-foot { border-top: 1px solid var(--border); margin-top: 16px; padding-top: 13px; font-size: 13px; }
+.card-foot a { font-weight: 600; display: inline-flex; align-items: center; gap: 5px; }
+.card-foot a svg { width: 15px; height: 15px; }
+
+/* ---------- Фильтр ---------- */
+
+.filter-card { padding: 14px 18px; margin-bottom: 18px; }
+.filter-row { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+
+.filter-group { display: flex; flex-direction: column; gap: 6px; }
+.filter-label { font-size: 11.5px; font-weight: 600; color: var(--muted); letter-spacing: .01em; }
+
+.segmented { display: inline-flex; padding: 3px; gap: 2px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 11px; }
+.segmented button {
+  border: 0; background: transparent; padding: 7px 13px; border-radius: 8px;
+  font: inherit; font-size: 12.5px; font-weight: 600; color: var(--muted); cursor: pointer;
+  transition: background .13s, color .13s, box-shadow .13s;
+}
+.segmented button:hover { color: var(--text); }
+.segmented button.active { background: #fff; color: var(--text); box-shadow: var(--shadow-sm); }
+
+.date-range { display: flex; align-items: center; gap: 8px; }
+.field { position: relative; }
+.field svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 15px; height: 15px; color: var(--faint); pointer-events: none; }
+.field input, .field select {
+  height: 38px; padding: 0 12px 0 32px;
+  border: 1px solid var(--border-strong); border-radius: 10px;
+  background: #fff; color: var(--text); font: inherit; font-size: 13px;
+  outline: none; min-width: 130px;
+  transition: border-color .13s, box-shadow .13s;
+}
+.field select { padding-right: 30px; appearance: none; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%235b6b82' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 9px center; }
+.field select.no-icon { padding-left: 12px; }
+.field input:focus, .field select:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-ring); }
+.date-range .dash { color: var(--faint); }
+
+.filter-submit { margin-left: auto; display: flex; gap: 9px; }
+
+/* ---------- KPI ---------- */
+
+.kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+
+.kpi {
+  position: relative; display: flex; flex-direction: column; gap: 10px;
+  min-height: 150px; padding: 16px 18px 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+  box-shadow: var(--shadow); text-decoration: none; color: var(--text);
+  transition: transform .15s, box-shadow .15s, border-color .15s;
+  overflow: hidden;
+}
+.kpi:hover { transform: translateY(-2px); border-color: rgba(37, 99, 235, .32); box-shadow: var(--shadow-lg); color: var(--text); }
+
+.kpi.span-2 { grid-column: span 2; }
+
+.kpi-top { display: flex; align-items: center; gap: 7px; }
+.kpi-label { font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.kpi-info { width: 15px; height: 15px; color: var(--faint); cursor: help; }
+.kpi-info svg { width: 15px; height: 15px; display: block; }
+
+.kpi-value { font-size: 27px; font-weight: 700; letter-spacing: -.02em; line-height: 1.1; color: #0b1220; }
+.kpi.span-2 .kpi-value { font-size: 38px; letter-spacing: -.03em; }
+
+.kpi-foot { display: flex; align-items: center; gap: 10px; margin-top: auto; }
+.delta {
+  display: inline-flex; align-items: center; gap: 3px;
+  padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700;
+}
+.delta svg { width: 12px; height: 12px; }
+.delta.up { background: var(--good-soft); color: #047857; }
+.delta.down { background: var(--danger-soft); color: #b91c1c; }
+.delta.flat { background: #eef2f6; color: #475467; }
+.delta-context { font-size: 11.5px; color: var(--faint); }
+
+.spark { width: 100%; height: 38px; margin-top: 2px; }
+
+.kpi-accent { position: absolute; top: 0; left: 0; right: 0; height: 3px; border-radius: 14px 14px 0 0; }
+.kpi-accent.blue { background: var(--series-1); }
+.kpi-accent.teal { background: var(--series-3); }
+.kpi-accent.violet { background: var(--series-4); }
+.kpi-accent.orange { background: var(--series-2); }
+.kpi-accent.gray { background: #cbd5e1; }
+
+.kpi.hero {
+  background: linear-gradient(135deg, #ffffff 0%, #eef4ff 100%);
+  border-color: rgba(37, 99, 235, .22);
+}
+
+/* ---------- Мини-плитки ---------- */
+
+.mini-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 18px; }
+.mini {
+  display: flex; flex-direction: column; gap: 5px;
+  padding: 13px 16px; background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); box-shadow: var(--shadow-sm); text-decoration: none; color: var(--text);
+  transition: border-color .13s, box-shadow .13s;
+}
+.mini:hover { border-color: rgba(37, 99, 235, .32); box-shadow: var(--shadow); }
+.mini-label { font-size: 12px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mini-label .arrow { color: var(--faint); opacity: 0; transition: opacity .13s; }
+.mini:hover .arrow { opacity: 1; }
+.mini-value { font-size: 18px; font-weight: 700; letter-spacing: -.01em; }
+
+/* ---------- Сетка дашборда ---------- */
+
+.dash-grid { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 18px; margin-bottom: 18px; }
+.col-5 { grid-column: span 5; }
+.col-7 { grid-column: span 7; }
+.dash-grid .card { margin: 0; }
+
+/* ---------- График ---------- */
+
+.legend { display: flex; flex-wrap: wrap; gap: 16px; }
+.legend-item { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); font-weight: 500; }
+.legend-key { width: 12px; height: 12px; border-radius: 3px; flex: 0 0 12px; }
+.legend-key.line { width: 18px; height: 3px; border-radius: 2px; }
+
+.chart-wrap { position: relative; width: 100%; }
+.trend-chart { display: block; width: 100%; height: auto; }
+
+.chart-tooltip {
+  position: absolute; z-index: 5; pointer-events: none;
+  min-width: 150px; padding: 10px 12px;
+  background: #0b1220; color: #fff; border-radius: 10px;
+  box-shadow: var(--shadow-lg); font-size: 12px; line-height: 1.5;
+  opacity: 0; transition: opacity .12s;
+}
+.chart-tooltip .tt-date { color: #94a3b8; margin-bottom: 4px; font-weight: 600; }
+.chart-tooltip .tt-row { display: flex; align-items: center; gap: 7px; }
+.chart-tooltip .tt-dot { width: 8px; height: 8px; border-radius: 50%; }
+.chart-tooltip .tt-val { margin-left: auto; padding-left: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* ---------- Структура запасов ---------- */
+
+.bar-list { display: flex; flex-direction: column; gap: 15px; }
+.bar-row { display: block; text-decoration: none; color: var(--text); }
+.bar-row-head { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; margin-bottom: 6px; }
+.bar-name { font-weight: 600; }
+.bar-value { font-weight: 700; font-variant-numeric: tabular-nums; }
+.bar-track { height: 10px; background: #edf1f7; border-radius: 999px; overflow: hidden; }
+.bar-fill { height: 100%; border-radius: 999px; }
+.bar-sub { font-size: 11.5px; color: var(--faint); margin-top: 5px; }
+
+.legend-pct { font-size: 11.5px; color: var(--faint); }
+
+/* ---------- Таблица ---------- */
+
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.table th {
+  text-align: left; font-size: 11px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+  color: var(--faint); padding: 9px 12px; border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.table td { padding: 12px; border-bottom: 1px solid #eef1f6; vertical-align: middle; }
+.table tbody tr:last-child td { border-bottom: none; }
+.table tbody tr { transition: background .12s; }
+.table tbody tr:hover { background: var(--surface-2); }
+.table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+.doc-cell { display: flex; align-items: center; gap: 10px; }
+.doc-glyph { width: 30px; height: 30px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 30px; }
+.doc-glyph svg { width: 15px; height: 15px; }
+.doc-glyph.blue { background: var(--primary-soft); color: var(--primary); }
+.doc-glyph.green { background: var(--good-soft); color: var(--good); }
+.doc-glyph.red { background: var(--danger-soft); color: var(--danger); }
+.doc-glyph.violet { background: #f5f3ff; color: var(--series-4); }
+.doc-glyph.amber { background: var(--warn-soft); color: var(--warn); }
+
+.doc-title { font-weight: 600; color: var(--text); }
+.doc-sub { font-size: 11.5px; color: var(--faint); }
+
+.badge {
+  display: inline-flex; align-items: center; padding: 3px 9px; border-radius: 999px;
+  font-size: 11.5px; font-weight: 700; line-height: 1.4; white-space: nowrap;
+}
+.badge-posted { background: var(--good-soft); color: #047857; }
+.badge-draft { background: #eef2f6; color: #475467; }
+.badge-reversed { background: var(--warn-soft); color: #b45309; }
+
+/* ---------- Топ товаров ---------- */
+
+.top-list { display: flex; flex-direction: column; gap: 2px; }
+.top-row { display: flex; align-items: center; gap: 12px; padding: 9px 8px; border-radius: 10px; text-decoration: none; color: var(--text); transition: background .12s; }
+.top-row:hover { background: var(--surface-2); }
+.top-rank {
+  width: 24px; height: 24px; border-radius: 7px; flex: 0 0 24px;
+  background: var(--surface-2); border: 1px solid var(--border);
+  color: var(--muted); font-size: 11.5px; font-weight: 700;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.top-rank.hot { background: var(--primary-soft); border-color: transparent; color: var(--primary); }
+.top-info { flex: 1; min-width: 0; }
+.top-name { font-weight: 600; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.top-track { height: 6px; background: #edf1f7; border-radius: 999px; overflow: hidden; margin-top: 5px; }
+.top-fill { height: 100%; border-radius: 999px; background: var(--series-1); }
+.top-val { font-weight: 700; font-variant-numeric: tabular-nums; font-size: 13px; }
+
+/* ---------- Заметка ---------- */
+
+.page-note { display: flex; align-items: flex-start; gap: 9px; font-size: 12.5px; color: var(--muted); line-height: 1.55; max-width: 980px; }
+.page-note svg { width: 15px; height: 15px; flex: 0 0 15px; margin-top: 2px; color: var(--faint); }
+
+/* ---------- Выезжающая панель (drawer) ---------- */
+
+.hidden { display: none !important; }
+
+.drawer-backdrop {
+  position: fixed; inset: 0; z-index: 60;
+  background: rgba(15, 23, 42, .44);
+  backdrop-filter: blur(3px);
+  opacity: 0; pointer-events: none;
+  transition: opacity .22s ease;
+}
+
+.drawer {
+  position: fixed; top: 0; right: 0; bottom: 0; z-index: 61;
+  width: min(520px, 100vw);
+  background: var(--surface);
+  box-shadow: -24px 0 60px rgba(15, 23, 42, .18);
+  display: flex; flex-direction: column;
+  transform: translateX(102%);
+  transition: transform .26s cubic-bezier(.32, .72, .24, 1);
+}
+
+body.drawer-open .drawer-backdrop { opacity: 1; pointer-events: auto; }
+body.drawer-open .drawer { transform: translateX(0); }
+
+.drawer-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+  padding: 20px 22px 16px; border-bottom: 1px solid var(--border);
+}
+.drawer-head h2 { font-size: 18px; letter-spacing: -.01em; }
+.drawer-sub { margin: 3px 0 0; font-size: 12.5px; color: var(--muted); }
+
+.drawer-close {
+  width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--border-strong);
+  background: #fff; color: var(--muted); cursor: pointer; font-size: 15px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 34px;
+  transition: background .13s, color .13s;
+}
+.drawer-close:hover { background: var(--surface-2); color: var(--text); }
+
+.drawer-body { flex: 1; overflow-y: auto; padding: 18px 22px 28px; }
+
+.drawer-section { display: flex; flex-direction: column; gap: 10px; margin-bottom: 22px; }
+.drawer-section-title { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--faint); }
+
+.drawer-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.drawer-grid .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.drawer-grid .field.full { grid-column: 1 / -1; }
+.drawer-grid .field label { font-size: 11.5px; font-weight: 600; color: var(--muted); }
+.drawer .field input, .drawer .field select { padding-left: 12px; min-width: 0; width: 100%; }
+
+.lines-head { display: grid; grid-template-columns: 1fr 68px 92px 88px 30px; gap: 8px; padding: 0 2px; font-size: 11px; font-weight: 600; color: var(--faint); }
+.line-row { display: grid; grid-template-columns: 1fr 68px 92px 88px 30px; gap: 8px; align-items: start; }
+.line-row .input { min-height: 36px; padding: 6px 8px; font-size: 12.5px; }
+.line-row select.input { padding-right: 22px; }
+.line-product { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.line-stock { font-size: 11px; font-weight: 600; color: var(--good); }
+.line-stock.low { color: var(--warn); }
+.line-amount { text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; font-size: 13px; }
+.line-remove {
+  width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--border-strong);
+  background: #fff; color: var(--faint); cursor: pointer; font-size: 13px; line-height: 1;
+  display: inline-flex; align-items: center; justify-content: center;
+  transition: background .13s, color .13s, border-color .13s;
+}
+.line-remove:hover { background: var(--danger-soft); color: var(--danger); border-color: rgba(220, 38, 38, .3); }
+
+.add-line {
+  width: 100%; padding: 9px; border: 1px dashed var(--border-strong); border-radius: 10px;
+  background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 13px; font-weight: 600;
+  display: flex; align-items: center; justify-content: center; gap: 7px;
+  transition: border-color .13s, color .13s, background .13s;
+}
+.add-line svg { width: 15px; height: 15px; }
+.add-line:hover { border-color: var(--primary); color: var(--primary); background: var(--primary-soft); }
+
+.drawer-total {
+  display: flex; justify-content: space-between; align-items: center;
+  padding-top: 13px; margin-top: 14px; border-top: 1px solid var(--border);
+  font-size: 13px; color: var(--muted);
+}
+.drawer-total strong { font-size: 18px; color: var(--text); letter-spacing: -.01em; }
+
+.drawer-foot {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 14px 22px; border-top: 1px solid var(--border); background: var(--surface);
+}
+.drawer-foot .hint { font-size: 12px; color: var(--faint); }
+.drawer-foot-actions { display: flex; gap: 9px; }
+
+.drawer textarea.input { resize: vertical; min-height: 76px; font-family: inherit; }
+
+@media (max-width: 560px) {
+  .drawer-grid { grid-template-columns: 1fr; }
+}
+
+/* ---------- Адаптивность ---------- */
+
+@media (max-width: 1280px) {
+  .kpi-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kpi.span-2 { grid-column: span 3; }
+  .dash-grid { grid-template-columns: 1fr; }
+  .col-5, .col-7 { grid-column: span 1; }
+}
+
+@media (max-width: 960px) {
+  .app { flex-direction: column; }
+  .sidebar { width: 100%; flex: 0 0 auto; height: auto; position: static; padding: 12px 14px 10px; }
+  .nav { flex-direction: row; flex-wrap: wrap; gap: 4px; }
+  .nav-section { width: 100%; margin: 8px 6px 2px; }
+  .nav-badge { margin-left: 6px; }
+  .sidebar-foot { display: none; }
+  .topbar { padding: 0 16px; }
+  .content { padding: 18px 16px 40px; }
+  .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kpi.span-2 { grid-column: span 2; }
+  .mini-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .search input { width: 150px; }
+  .search input:focus { width: 180px; }
+  .filter-submit { margin-left: 0; }
+}
+
+@media (max-width: 560px) {
+  .kpi-grid, .mini-grid { grid-template-columns: 1fr; }
+  .kpi.span-2 { grid-column: span 1; }
+  .breadcrumbs { display: none; }
+  .topbar { justify-content: flex-end; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+
+<!-- ===== SVG-спрайт иконок ===== -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/>
+    <rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>
+  </symbol>
+  <symbol id="i-box" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 2.5 21 7v10l-9 4.5L3 17V7l9-4.5Z"/><path d="M3 7l9 4.5L21 7"/><path d="M12 11.5V21.5"/>
+  </symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 2 2 7l10 5 10-5-10-5Z"/><path d="m2 12 10 5 10-5"/><path d="m2 17 10 5 10-5"/>
+  </symbol>
+  <symbol id="i-move" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 13 4 4-4 4"/><path d="M20 17H4"/>
+  </symbol>
+  <symbol id="i-receipt" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>
+  </symbol>
+  <symbol id="i-sale" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="9" cy="20" r="1.4"/><circle cx="17" cy="20" r="1.4"/>
+    <path d="M3 4h2l2.6 12.4A2 2 0 0 0 9.6 18H16a2 2 0 0 0 2-1.6L20 8H6"/>
+  </symbol>
+  <symbol id="i-writeoff" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M4 7h16"/><path d="M9 7V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/><path d="m6 7 1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12"/><path d="M10 11v6M14 11v6"/>
+  </symbol>
+  <symbol id="i-cap" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>
+  </symbol>
+  <symbol id="i-issue" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 17 17 7"/><path d="M9 7h8v8"/>
+  </symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M20.6 13.4 13.4 20.6a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8Z"/><circle cx="7.5" cy="7.5" r="1"/>
+  </symbol>
+  <symbol id="i-warehouse" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M3 21h18"/><path d="M5 21V8l7-4 7 4v13"/><path d="M9 21v-6h6v6"/>
+  </symbol>
+  <symbol id="i-scale" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="9" width="18" height="6" rx="1"/><path d="M7 9v2.5M11 9v2.5M15 9v2.5M19 9v2.5"/>
+  </symbol>
+  <symbol id="i-link" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M9 15 15 9"/><path d="M11 5 9.5 3.5a4 4 0 0 0-5.7 5.7L5.5 11"/><path d="M13 19l1.5 1.5a4 4 0 0 0 5.7-5.7L18.5 13"/>
+  </symbol>
+  <symbol id="i-search" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>
+  </symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>
+  </symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>
+  </symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 5v14M5 12h14"/>
+  </symbol>
+  <symbol id="i-chevron-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="m6 9 6 6 6-6"/>
+  </symbol>
+  <symbol id="i-download" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/>
+  </symbol>
+  <symbol id="i-info" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>
+  </symbol>
+  <symbol id="i-db" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>
+  </symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 12h14"/><path d="m13 6 6 6-6 6"/>
+  </symbol>
+  <symbol id="i-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 19V5"/><path d="m6 11 6-6 6 6"/>
+  </symbol>
+  <symbol id="i-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 5v14"/><path d="m6 13 6 6 6-6"/>
+  </symbol>
+  <symbol id="i-boxmark" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M12 3 21 8v8l-9 5-9-5V8l9-5Z"/><path d="m8 12 3 3 5-5"/>
+  </symbol>
+</svg>
+
+<div class="app">
+
+  <!-- ===== Сайдбар ===== -->
+  <aside class="sidebar">
+    <a class="brand" href="#">
+      <span class="brand-mark">
+        <svg><use href="#i-boxmark"/></svg>
+      </span>
+      <span class="brand-text">
+        <strong>WMS</strong>
+        <small>управленческий учёт</small>
+      </span>
+    </a>
+
+    <nav class="nav" aria-label="Основная навигация">
+      <div class="nav-section">Обзор</div>
+      <a class="nav-link active" href="#" aria-current="page"><svg><use href="#i-grid"/></svg>Дашборд</a>
+      <a class="nav-link" href="#"><svg><use href="#i-box"/></svg>Остатки</a>
+      <a class="nav-link" href="#"><svg><use href="#i-layers"/></svg>Партии</a>
+      <a class="nav-link" href="#"><svg><use href="#i-move"/></svg>Движения</a>
+
+      <div class="nav-section">Документы</div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-sale"/></svg>Реализации<span class="nav-badge is-warn">3</span></a>
+        <button class="nav-add" type="button" data-drawer="sale" aria-label="Добавить реализацию">+</button>
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-receipt"/></svg>Приходы<span class="nav-badge">1</span></a>
+        <button class="nav-add" type="button" data-drawer="receipt" aria-label="Добавить приход">+</button>
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-writeoff"/></svg>Списания</a>
+        <button class="nav-add" type="button" data-drawer="writeoff" aria-label="Добавить списание">+</button>
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-cap"/></svg>Оприходования</a>
+        <button class="nav-add" type="button" data-drawer="capitalization" aria-label="Добавить оприходование">+</button>
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-issue"/></svg>Расходы</a>
+        <button class="nav-add" type="button" data-drawer="issue" aria-label="Добавить расход">+</button>
+      </div>
+
+      <div class="nav-section">Справочники</div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-tag"/></svg>Товары</a>
+        <button class="nav-add" type="button" data-drawer="product" aria-label="Добавить товар">+</button>
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-warehouse"/></svg>Склады</a>
+        <button class="nav-add" type="button" data-drawer="warehouse" aria-label="Добавить склад">+</button>
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-scale"/></svg>Единицы измерения</a>
+        <button class="nav-add" type="button" data-drawer="unit" aria-label="Добавить единицу измерения">+</button>
+      </div>
+      <div class="nav-row">
+        <a class="nav-link" href="#"><svg><use href="#i-link"/></svg>SKU маркетплейсов</a>
+        <button class="nav-add" type="button" data-drawer="sku" aria-label="Добавить SKU">+</button>
+      </div>
+    </nav>
+
+    <div class="sidebar-foot">
+      <span class="status-dot"></span>
+      <svg><use href="#i-db"/></svg>
+      SQLite · локально
+    </div>
+  </aside>
+
+  <div class="main">
+
+    <!-- ===== Топбар ===== -->
+    <header class="topbar">
+      <nav class="breadcrumbs" aria-label="Хлебные крошки">
+        <a href="#">Обзор</a>
+        <span class="sep">/</span>
+        <span class="current">Дашборд</span>
+      </nav>
+      <div class="topbar-right">
+        <div class="search">
+          <svg><use href="#i-search"/></svg>
+          <input type="search" placeholder="Поиск по документам…" aria-label="Поиск">
+        </div>
+        <span class="divider"></span>
+        <button class="btn btn-sm btn-ghost" type="button" data-drawer="receipt"><svg><use href="#i-receipt"/></svg>Приход</button>
+        <button class="btn btn-sm btn-primary" type="button" data-drawer="sale"><svg><use href="#i-plus"/></svg>Продажа</button>
+        <button class="icon-btn" type="button" aria-label="Уведомления">
+          <svg><use href="#i-bell"/></svg>
+          <span class="dot"></span>
+        </button>
+        <span class="avatar" title="Профиль">АК</span>
+      </div>
+    </header>
+
+    <main class="content">
+
+      <!-- ===== Заголовок ===== -->
+      <div class="page-head">
+        <div>
+          <h1>Дашборд собственника</h1>
+          <p class="sub">Ключевые показатели складской торговли за период. Нажмите на карточку, чтобы раскрыть показатель до операций и документов.</p>
+        </div>
+        <div class="page-actions">
+          <a class="btn btn-ghost" href="#"><svg><use href="#i-download"/></svg>Экспорт отчёта</a>
+        </div>
+      </div>
+
+      <!-- ===== Фильтр ===== -->
+      <section class="card filter-card">
+        <div class="filter-row">
+          <div class="filter-group">
+            <span class="filter-label">Период</span>
+            <div class="segmented" role="group" aria-label="Период">
+              <button type="button">7 дней</button>
+              <button type="button" class="active">30 дней</button>
+              <button type="button">90 дней</button>
+              <button type="button">Этот месяц</button>
+            </div>
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">Диапазон</span>
+            <div class="date-range">
+              <span class="field">
+                <svg><use href="#i-calendar"/></svg>
+                <input type="text" value="24.11.2026" aria-label="С даты">
+              </span>
+              <span class="dash">—</span>
+              <span class="field">
+                <svg><use href="#i-calendar"/></svg>
+                <input type="text" value="23.12.2026" aria-label="По дату">
+              </span>
+            </div>
+          </div>
+
+          <div class="filter-group">
+            <span class="filter-label">Склад</span>
+            <span class="field">
+              <select class="no-icon" aria-label="Склад">
+                <option>Все склады</option>
+                <option>Основной склад (Москва)</option>
+                <option>FBO Ozon</option>
+                <option>FBO Wildberries</option>
+                <option>Транзит</option>
+              </select>
+            </span>
+          </div>
+
+          <div class="filter-submit">
+            <button class="btn btn-ghost" type="button">Сбросить</button>
+            <button class="btn btn-primary" type="button">Применить</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== KPI ===== -->
+      <section class="kpi-grid" aria-label="Ключевые показатели">
+        <a class="kpi span-2 hero" href="#">
+          <span class="kpi-accent blue"></span>
+          <span class="kpi-top">
+            <span class="kpi-label">Выручка за период</span>
+            <span class="kpi-info" title="Сумма проведённых и не сторнированных реализаций"><svg><use href="#i-info"/></svg></span>
+          </span>
+          <span class="kpi-value num">5 985 000 ₽</span>
+          <svg class="spark" data-series="revenue" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <span class="kpi-foot">
+            <span class="delta up"><svg><use href="#i-up"/></svg>18,2%</span>
+            <span class="delta-context">к пред. 30 дням</span>
+          </span>
+        </a>
+
+        <a class="kpi" href="#">
+          <span class="kpi-accent teal"></span>
+          <span class="kpi-top">
+            <span class="kpi-label">Валовая прибыль</span>
+            <span class="kpi-info" title="Выручка минус себестоимость по FIFO"><svg><use href="#i-info"/></svg></span>
+          </span>
+          <span class="kpi-value num">1 712 000 ₽</span>
+          <svg class="spark" data-series="gross" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <span class="kpi-foot">
+            <span class="delta up"><svg><use href="#i-up"/></svg>12,4%</span>
+            <span class="delta-context">к пред. 30 дням</span>
+          </span>
+        </a>
+
+        <a class="kpi" href="#">
+          <span class="kpi-accent violet"></span>
+          <span class="kpi-top">
+            <span class="kpi-label">Маржинальность</span>
+            <span class="kpi-info" title="Валовая прибыль / выручка"><svg><use href="#i-info"/></svg></span>
+          </span>
+          <span class="kpi-value num">28,6%</span>
+          <svg class="spark" data-series="margin" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <span class="kpi-foot">
+            <span class="delta up"><svg><use href="#i-up"/></svg>0,8 п.п.</span>
+            <span class="delta-context">к пред. 30 дням</span>
+          </span>
+        </a>
+
+        <a class="kpi" href="#">
+          <span class="kpi-accent orange"></span>
+          <span class="kpi-top">
+            <span class="kpi-label">Себестоимость продаж</span>
+            <span class="kpi-info" title="Списано из партий по FIFO"><svg><use href="#i-info"/></svg></span>
+          </span>
+          <span class="kpi-value num">4 273 000 ₽</span>
+          <svg class="spark" data-series="cogs" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <span class="kpi-foot">
+            <span class="delta down"><svg><use href="#i-down"/></svg>21,0%</span>
+            <span class="delta-context">к пред. 30 дням</span>
+          </span>
+        </a>
+
+        <a class="kpi" href="#">
+          <span class="kpi-accent violet"></span>
+          <span class="kpi-top">
+            <span class="kpi-label">Стоимость запасов</span>
+            <span class="kpi-info" title="Остаток в закупочных ценах на конец периода"><svg><use href="#i-info"/></svg></span>
+          </span>
+          <span class="kpi-value num">6 942 300 ₽</span>
+          <svg class="spark" data-series="stockValue" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <span class="kpi-foot">
+            <span class="delta up"><svg><use href="#i-up"/></svg>6,1%</span>
+            <span class="delta-context">к пред. 30 дням</span>
+          </span>
+        </a>
+
+        <a class="kpi" href="#">
+          <span class="kpi-accent gray"></span>
+          <span class="kpi-top">
+            <span class="kpi-label">Количество запасов</span>
+            <span class="kpi-info" title="В единицах хранения на конец периода"><svg><use href="#i-info"/></svg></span>
+          </span>
+          <span class="kpi-value num">3 127 ед.</span>
+          <svg class="spark" data-series="stockQty" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <span class="kpi-foot">
+            <span class="delta up"><svg><use href="#i-up"/></svg>4,2%</span>
+            <span class="delta-context">к пред. 30 дням</span>
+          </span>
+        </a>
+      </section>
+
+      <!-- ===== Мини-показатели ===== -->
+      <section class="mini-grid" aria-label="Дополнительные показатели">
+        <a class="mini" href="#">
+          <span class="mini-label">Списания <span class="arrow">→</span></span>
+          <span class="mini-value num">41 200 ₽</span>
+          <span class="delta flat" style="align-self:flex-start">недостача · бой · брак</span>
+        </a>
+        <a class="mini" href="#">
+          <span class="mini-label">Прочие выбытия <span class="arrow">→</span></span>
+          <span class="mini-value num">18 600 ₽</span>
+          <span class="delta flat" style="align-self:flex-start">расход без выручки</span>
+        </a>
+        <a class="mini" href="#">
+          <span class="mini-label">Оприходования <span class="arrow">→</span></span>
+          <span class="mini-value num">12 400 ₽</span>
+          <span class="delta flat" style="align-self:flex-start">излишки · возвраты</span>
+        </a>
+        <a class="mini" href="#">
+          <span class="mini-label">Поступления (приход) <span class="arrow">→</span></span>
+          <span class="mini-value num">2 190 000 ₽</span>
+          <span class="delta flat" style="align-self:flex-start">закупка товара</span>
+        </a>
+      </section>
+
+      <!-- ===== График + структура ===== -->
+      <section class="dash-grid">
+        <div class="card card-pad col-7">
+          <div class="card-head">
+            <div>
+              <h2>Динамика по дням</h2>
+              <p>Выручка, себестоимость и валовая прибыль · 24.11 — 23.12.2026</p>
+            </div>
+            <div class="legend">
+              <span class="legend-item"><span class="legend-key" style="background:var(--series-1)"></span>Выручка</span>
+              <span class="legend-item"><span class="legend-key" style="background:var(--series-2)"></span>Себестоимость</span>
+              <span class="legend-item"><span class="legend-key" style="background:var(--series-3)"></span>Прибыль</span>
+            </div>
+          </div>
+          <div class="chart-wrap">
+            <svg id="trendChart" class="trend-chart" viewBox="0 0 760 300" role="img" aria-label="График динамики"></svg>
+            <div class="chart-tooltip" id="chartTooltip"></div>
+          </div>
+        </div>
+
+        <div class="card card-pad col-5">
+          <div class="card-head">
+            <div>
+              <h2>Структура запасов</h2>
+              <p>Стоимость на 23.12.2026 · все склады</p>
+            </div>
+          </div>
+          <div class="bar-list">
+            <a class="bar-row" href="#">
+              <div class="bar-row-head"><span class="bar-name">Основной склад (Москва)</span><span class="bar-value num">4 210 000 ₽</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:100%;background:var(--series-1)"></div></div>
+              <div class="bar-sub num">61% · 1 840 ед. хранения</div>
+            </a>
+            <a class="bar-row" href="#">
+              <div class="bar-row-head"><span class="bar-name">FBO Ozon</span><span class="bar-value num">1 480 000 ₽</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:35%;background:var(--series-3)"></div></div>
+              <div class="bar-sub num">21% · 712 ед. хранения</div>
+            </a>
+            <a class="bar-row" href="#">
+              <div class="bar-row-head"><span class="bar-name">FBO Wildberries</span><span class="bar-value num">920 000 ₽</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:22%;background:var(--series-4)"></div></div>
+              <div class="bar-sub num">13% · 441 ед. хранения</div>
+            </a>
+            <a class="bar-row" href="#">
+              <div class="bar-row-head"><span class="bar-name">Транзит</span><span class="bar-value num">332 300 ₽</span></div>
+              <div class="bar-track"><div class="bar-fill" style="width:8%;background:var(--series-2)"></div></div>
+              <div class="bar-sub num">5% · 134 ед. хранения</div>
+            </a>
+          </div>
+          <div class="card-foot">
+            <a href="#">Все остатки по складам <svg><use href="#i-arrow-right"/></svg></a>
+          </div>
+        </div>
+      </section>
+
+      <!-- ===== Последние документы + топ товаров ===== -->
+      <section class="dash-grid">
+        <div class="card col-7">
+          <div class="card-pad" style="padding-bottom:10px">
+            <div class="card-head">
+              <div>
+                <h2>Последние документы</h2>
+                <p>Проведённые и черновики за последние дни</p>
+              </div>
+              <a class="btn btn-sm btn-ghost" href="#">Все документы</a>
+            </div>
+            <div class="table" style="overflow-x:auto">
+              <table class="table">
+                <thead>
+                  <tr>
+                    <th>Документ</th>
+                    <th>Дата</th>
+                    <th>Склад</th>
+                    <th class="num">Сумма</th>
+                    <th>Статус</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><div class="doc-cell"><span class="doc-glyph blue"><svg><use href="#i-sale"/></svg></span><div><div class="doc-title">Реализация № ПР-1024</div><div class="doc-sub">Ozon · 14 позиций</div></div></div></td>
+                    <td class="nowrap">22.12.2026</td>
+                    <td class="nowrap">Основной</td>
+                    <td class="num">186 400 ₽</td>
+                    <td><span class="badge badge-posted">Проведён</span></td>
+                  </tr>
+                  <tr>
+                    <td><div class="doc-cell"><span class="doc-glyph green"><svg><use href="#i-receipt"/></svg></span><div><div class="doc-title">Приход № ПРХ-0311</div><div class="doc-sub">Поставщик · 8 позиций</div></div></div></td>
+                    <td class="nowrap">21.12.2026</td>
+                    <td class="nowrap">Основной</td>
+                    <td class="num">420 000 ₽</td>
+                    <td><span class="badge badge-posted">Проведён</span></td>
+                  </tr>
+                  <tr>
+                    <td><div class="doc-cell"><span class="doc-glyph red"><svg><use href="#i-writeoff"/></svg></span><div><div class="doc-title">Списание № СП-0087</div><div class="doc-sub">Бой / повреждение</div></div></div></td>
+                    <td class="nowrap">20.12.2026</td>
+                    <td class="nowrap">FBO Ozon</td>
+                    <td class="num">12 800 ₽</td>
+                    <td><span class="badge badge-posted">Проведён</span></td>
+                  </tr>
+                  <tr>
+                    <td><div class="doc-cell"><span class="doc-glyph blue"><svg><use href="#i-sale"/></svg></span><div><div class="doc-title">Реализация № ПР-1023</div><div class="doc-sub">Wildberries · 6 позиций</div></div></div></td>
+                    <td class="nowrap">20.12.2026</td>
+                    <td class="nowrap">FBO WB</td>
+                    <td class="num">94 300 ₽</td>
+                    <td><span class="badge badge-reversed">Сторнирован</span></td>
+                  </tr>
+                  <tr>
+                    <td><div class="doc-cell"><span class="doc-glyph violet"><svg><use href="#i-cap"/></svg></span><div><div class="doc-title">Оприходование № ОП-0012</div><div class="doc-sub">Возврат в партию</div></div></div></td>
+                    <td class="nowrap">19.12.2026</td>
+                    <td class="nowrap">Основной</td>
+                    <td class="num">8 400 ₽</td>
+                    <td><span class="badge badge-draft">Черновик</span></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card-foot" style="margin:0 20px;padding:12px 0 16px">
+            <a href="#">Открыть реестр документов <svg><use href="#i-arrow-right"/></svg></a>
+          </div>
+        </div>
+
+        <div class="card card-pad col-5">
+          <div class="card-head">
+            <div>
+              <h2>Топ товаров по выручке</h2>
+              <p>За последние 30 дней</p>
+            </div>
+          </div>
+          <div class="top-list">
+            <a class="top-row" href="#">
+              <span class="top-rank hot">1</span>
+              <span class="top-info"><div class="top-name">Наушники беспроводные ANC</div><div class="top-track"><div class="top-fill" style="width:100%"></div></div></span>
+              <span class="top-val num">986 000 ₽</span>
+            </a>
+            <a class="top-row" href="#">
+              <span class="top-rank hot">2</span>
+              <span class="top-info"><div class="top-name">Умная колонка</div><div class="top-track"><div class="top-fill" style="width:75%"></div></div></span>
+              <span class="top-val num">744 000 ₽</span>
+            </a>
+            <a class="top-row" href="#">
+              <span class="top-rank hot">3</span>
+              <span class="top-info"><div class="top-name">Робот-пылесос</div><div class="top-track"><div class="top-fill" style="width:52%"></div></div></span>
+              <span class="top-val num">512 000 ₽</span>
+            </a>
+            <a class="top-row" href="#">
+              <span class="top-rank">4</span>
+              <span class="top-info"><div class="top-name">Электрочайник</div><div class="top-track"><div class="top-fill" style="width:39%"></div></div></span>
+              <span class="top-val num">388 000 ₽</span>
+            </a>
+            <a class="top-row" href="#">
+              <span class="top-rank">5</span>
+              <span class="top-info"><div class="top-name">LED-лампа умная</div><div class="top-track"><div class="top-fill" style="width:22%"></div></div></span>
+              <span class="top-val num">214 000 ₽</span>
+            </a>
+          </div>
+          <div class="card-foot">
+            <a href="#">Все товары и аналитика <svg><use href="#i-arrow-right"/></svg></a>
+          </div>
+        </div>
+      </section>
+
+      <p class="page-note">
+        <svg><use href="#i-info"/></svg>
+        Показатели рассчитаны из регистра движений и проведённых документов. Сторнированные документы исключены, а их движения взаимно погашены. Это статический макет для обсуждения дизайна — данные демонстрационные.
+      </p>
+
+    </main>
+  </div>
+</div>
+
+<!-- ===== Выезжающая панель создания документа ===== -->
+<div class="drawer-backdrop" id="drawerBackdrop"></div>
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+  <header class="drawer-head">
+    <div>
+      <h2 id="drawerTitle">Новая реализация</h2>
+      <p class="drawer-sub" id="drawerSub">Черновик · можно вернуться позже</p>
+    </div>
+    <button class="drawer-close" type="button" id="drawerClose" aria-label="Закрыть">✕</button>
+  </header>
+
+  <div class="drawer-body">
+
+    <!-- ==== Документы: общая форма, поля зависят от типа ==== -->
+    <div class="drawer-form" data-form="document">
+      <div class="drawer-section">
+        <p class="drawer-section-title">Документ</p>
+        <div class="drawer-grid">
+          <div class="field full">
+            <label>Склад</label>
+            <select id="docWarehouse">
+              <option>Основной склад (Москва)</option>
+              <option>FBO Ozon</option>
+              <option>FBO Wildberries</option>
+              <option>Транзит</option>
+            </select>
+          </div>
+
+          <div class="field doc-field hidden" data-docfield="sale">
+            <label>Маркетплейс</label>
+            <select><option>Ozon</option><option>Wildberries</option><option>Другое</option></select>
+          </div>
+          <div class="field doc-field hidden" data-docfield="sale">
+            <label>№ заказа</label>
+            <input type="text" placeholder="Например, 3180-7741">
+          </div>
+
+          <div class="field full doc-field hidden" data-docfield="receipt">
+            <label>Поставщик</label>
+            <input type="text" placeholder="Название поставщика">
+          </div>
+
+          <div class="field full doc-field hidden" data-docfield="writeoff">
+            <label>Причина списания</label>
+            <select><option>Недостача</option><option>Бой / повреждение</option><option>Брак</option><option>Порча</option><option>Хозяйственные нужды</option></select>
+          </div>
+
+          <div class="field full doc-field hidden" data-docfield="issue">
+            <label>Партия (пусто — по FIFO)</label>
+            <select><option>По FIFO</option><option>Партия № ПРХ-0311 · 14.11.2026</option><option>Партия № ОП-0010 · 08.12.2026</option></select>
+          </div>
+
+          <div class="field full doc-field hidden" data-docfield="capitalization">
+            <label class="checkbox-line"><input type="checkbox"> Возврат в исходную партию</label>
+          </div>
+          <div class="field full doc-field hidden" data-docfield="capitalization">
+            <label>Партия</label>
+            <select><option>Партия № ПРХ-0311 · 14.11.2026</option><option>Партия № ОП-0010 · 08.12.2026</option></select>
+          </div>
+
+          <div class="field full">
+            <label>Дата документа</label>
+            <input type="text" value="23.12.2026">
+          </div>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <p class="drawer-section-title">Позиции</p>
+        <div class="lines-head">
+          <span>Товар</span><span>Кол-во</span><span>Цена</span><span style="text-align:right">Сумма</span><span></span>
+        </div>
+        <div class="line-row">
+          <div class="line-product">
+            <select class="input"><option>Наушники беспроводные ANC</option><option>Умная колонка</option><option>Робот-пылесос</option></select>
+            <span class="line-stock">Доступно: 18 ед.</span>
+          </div>
+          <input class="input input-num" value="12">
+          <input class="input input-num" value="6 990">
+          <span class="line-amount num">83 880 ₽</span>
+          <button class="line-remove" type="button" aria-label="Удалить">✕</button>
+        </div>
+        <div class="line-row">
+          <div class="line-product">
+            <select class="input"><option>Умная колонка</option><option>Наушники беспроводные ANC</option><option>Робот-пылесос</option></select>
+            <span class="line-stock low">Доступно: 6 ед.</span>
+          </div>
+          <input class="input input-num" value="4">
+          <input class="input input-num" value="8 490">
+          <span class="line-amount num">33 960 ₽</span>
+          <button class="line-remove" type="button" aria-label="Удалить">✕</button>
+        </div>
+        <button class="add-line" type="button"><svg><use href="#i-plus"/></svg>Добавить позицию</button>
+
+        <div class="drawer-total">
+          <span>Итого по документу</span>
+          <strong class="num">117 840 ₽</strong>
+        </div>
+      </div>
+
+      <div class="drawer-section">
+        <p class="drawer-section-title">Комментарий</p>
+        <textarea class="input" rows="3" placeholder="Необязательно"></textarea>
+      </div>
+    </div>
+
+    <!-- ==== Товар ==== -->
+    <div class="drawer-form hidden" data-form="product">
+      <div class="drawer-section">
+        <p class="drawer-section-title">Товар</p>
+        <div class="drawer-grid">
+          <div class="field"><label>Артикул (SKU)</label><input type="text" placeholder="SKU-000123"></div>
+          <div class="field"><label>Ставка НДС</label><select><option>Без НДС</option><option>20%</option><option>10%</option></select></div>
+          <div class="field full"><label>Название</label><input type="text" placeholder="Например, Наушники беспроводные"></div>
+          <div class="field full"><label>Единица измерения</label><select><option>шт</option><option>кг</option><option>уп</option></select></div>
+          <div class="field full"><label class="checkbox-line"><input type="checkbox" checked> Активен</label></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==== Склад ==== -->
+    <div class="drawer-form hidden" data-form="warehouse">
+      <div class="drawer-section">
+        <p class="drawer-section-title">Склад</p>
+        <div class="drawer-grid">
+          <div class="field"><label>Код</label><input type="text" placeholder="WH-04"></div>
+          <div class="field"><label>Тип</label><select><option>Собственный (Own)</option><option>FBO</option><option>Транзит (Transit)</option></select></div>
+          <div class="field full"><label>Название</label><input type="text" placeholder="Например, Основной склад"></div>
+          <div class="field full"><label class="checkbox-line"><input type="checkbox" checked> Активен</label></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==== Единица измерения ==== -->
+    <div class="drawer-form hidden" data-form="unit">
+      <div class="drawer-section">
+        <p class="drawer-section-title">Единица измерения</p>
+        <div class="drawer-grid">
+          <div class="field"><label>Код ОКЕИ</label><input type="text" placeholder="796"></div>
+          <div class="field"><label>Сокращение</label><input type="text" placeholder="шт"></div>
+          <div class="field full"><label>Название</label><input type="text" placeholder="Штука"></div>
+          <div class="field full"><label class="checkbox-line"><input type="checkbox"> Дробное количество</label></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==== SKU маркетплейса ==== -->
+    <div class="drawer-form hidden" data-form="sku">
+      <div class="drawer-section">
+        <p class="drawer-section-title">SKU маркетплейса</p>
+        <div class="drawer-grid">
+          <div class="field full"><label>Товар</label><select><option>Наушники беспроводные ANC</option><option>Умная колонка</option></select></div>
+          <div class="field"><label>Маркетплейс</label><select><option>Ozon</option><option>Wildberries</option><option>Другое</option></select></div>
+          <div class="field"><label>Внешний SKU</label><input type="text" placeholder="OZ-00123"></div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <footer class="drawer-foot">
+    <span class="hint" id="drawerHint">Черновик не повлияет на остатки</span>
+    <div class="drawer-foot-actions">
+      <button class="btn btn-primary" type="button" id="drawerSave">Сохранить черновик</button>
+    </div>
+  </footer>
+</aside>
+
+<script>
+/* ============================================================
+   Демо-данные и отрисовка графиков (только для макета).
+   Меняйте массивы — графики перестроятся сами.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var DAYS = 30;
+  var anchor = new Date(2026, 11, 23); // 23.12.2026 — "сегодня" в макете
+  var dates = [];
+  for (var i = 0; i < DAYS; i++) {
+    var d = new Date(anchor);
+    d.setDate(anchor.getDate() - (DAYS - 1 - i));
+    dates.push(d);
+  }
+
+  // тыс. ₽ в день
+  var revenue = [92,104,88,121,136,119,143,158,149,171,165,184,196,179,205,188,215,228,210,238,247,231,253,265,241,276,290,272,302,319];
+  var cost    = [66,74,63,86,97,84,101,112,106,122,117,131,140,128,147,134,153,162,150,170,176,165,180,189,172,198,206,195,216,227];
+  var profit  = revenue.map(function (r, i) { return r - cost[i]; });
+
+  var stockValue = [6120,6180,6250,6310,6400,6480,6550,6610,6700,6780,6720,6840,6910,6880,6942];
+  var stockQty   = [2880,2900,2930,2960,2990,3020,3050,3040,3090,3110,3100,3130,3150,3140,3127];
+
+  function seriesByName(name) {
+    switch (name) {
+      case 'revenue': return revenue;
+      case 'gross': return profit;
+      case 'cogs': return cost;
+      case 'margin': return revenue.map(function (r, i) { return profit[i] / r * 100; });
+      case 'stockValue': return stockValue;
+      case 'stockQty': return stockQty;
+      default: return [];
+    }
+  }
+
+  function money(v) { return v.toLocaleString('ru-RU') + ' ₽'; }
+  function fmtShortK(k) {
+    if (k >= 1000) return (k / 1000).toFixed(1).replace('.0', '') + ' млн';
+    return k + ' тыс';
+  }
+
+  /* ---------- Спарклайны ---------- */
+  function drawSpark(svg, values) {
+    if (!values || values.length < 2) return;
+    var W = 120, H = 38, P = 2;
+    var min = Math.min.apply(null, values), max = Math.max.apply(null, values);
+    var span = (max - min) || 1;
+    var pts = values.map(function (v, i) {
+      var x = P + (W - P * 2) * i / (values.length - 1);
+      var y = H - P - (v - min) / span * (H - P * 2);
+      return [x, y];
+    });
+    var line = pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' ');
+    var id = 'sparkGrad-' + (svg.dataset.series || 'x');
+    var grad = document.createElementNS('http://www.w3.org/2000/svg', 'linearGradient');
+    grad.setAttribute('id', id);
+    grad.setAttribute('x1', '0'); grad.setAttribute('y1', '0');
+    grad.setAttribute('x2', '0'); grad.setAttribute('y2', '1');
+    var s1 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+    s1.setAttribute('offset', '0'); s1.setAttribute('stop-color', 'currentColor'); s1.setAttribute('stop-opacity', '.25');
+    var s2 = document.createElementNS('http://www.w3.org/2000/svg', 'stop');
+    s2.setAttribute('offset', '1'); s2.setAttribute('stop-color', 'currentColor'); s2.setAttribute('stop-opacity', '0');
+    grad.appendChild(s1); grad.appendChild(s2);
+    svg.appendChild(grad);
+
+    var area = 'M' + pts[0][0].toFixed(1) + ',' + (H - P) + ' L' + pts.map(function (p) { return p[0].toFixed(1) + ',' + p[1].toFixed(1); }).join(' L ') + ' L' + pts[pts.length - 1][0].toFixed(1) + ',' + (H - P) + ' Z';
+    var areaEl = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    areaEl.setAttribute('d', area);
+    areaEl.setAttribute('fill', 'url(#' + id + ')');
+    svg.appendChild(areaEl);
+
+    var lineEl = document.createElementNS('http://www.w3.org/2000/svg', 'polyline');
+    lineEl.setAttribute('points', line);
+    lineEl.setAttribute('fill', 'none');
+    lineEl.setAttribute('stroke', 'currentColor');
+    lineEl.setAttribute('stroke-width', '1.8');
+    lineEl.setAttribute('stroke-linecap', 'round');
+    lineEl.setAttribute('stroke-linejoin', 'round');
+    lineEl.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.appendChild(lineEl);
+  }
+
+  var sparks = document.querySelectorAll('.spark');
+  for (var s = 0; s < sparks.length; s++) {
+    sparks[s].setAttribute('viewBox', '0 0 120 38');
+    sparks[s].setAttribute('width', '120');
+    sparks[s].setAttribute('height', '38');
+    drawSpark(sparks[s], seriesByName(sparks[s].dataset.series));
+  }
+
+  /* ---------- Основной график ---------- */
+  var chart = document.getElementById('trendChart');
+  var tip = document.getElementById('chartTooltip');
+  var NS = 'http://www.w3.org/2000/svg';
+
+  var W = 760, H = 300;
+  var padL = 56, padR = 18, padT = 18, padB = 32;
+  var plotW = W - padL - padR, plotH = H - padT - padB;
+
+  var yMax = Math.ceil(Math.max.apply(null, revenue) / 100) * 100; // до сотни тыс.
+  if (yMax < 100) yMax = 100;
+  var yTicks = 4;
+
+  function xAt(i) { return padL + plotW * i / (DAYS - 1); }
+  function yAt(v) { return padT + plotH * (1 - v / yMax); }
+
+  // Сетка и ось Y
+  for (var t = 0; t <= yTicks; t++) {
+    var val = yMax * t / yTicks;
+    var gy = yAt(val);
+    var grid = document.createElementNS(NS, 'line');
+    grid.setAttribute('x1', padL); grid.setAttribute('x2', W - padR);
+    grid.setAttribute('y1', gy); grid.setAttribute('y2', gy);
+    grid.setAttribute('stroke', '#eef1f6'); grid.setAttribute('stroke-width', '1');
+    chart.appendChild(grid);
+
+    var lbl = document.createElementNS(NS, 'text');
+    lbl.setAttribute('x', padL - 10); lbl.setAttribute('y', gy + 4);
+    lbl.setAttribute('text-anchor', 'end'); lbl.setAttribute('font-size', '11');
+    lbl.setAttribute('fill', '#8a97a8');
+    lbl.textContent = fmtShortK(val);
+    chart.appendChild(lbl);
+  }
+
+  // Подписи оси X (каждые 6 дней)
+  var xTicks = [0, 6, 12, 18, 24, 29];
+  xTicks.forEach(function (idx) {
+    var t = document.createElementNS(NS, 'text');
+    t.setAttribute('x', xAt(idx)); t.setAttribute('y', H - 10);
+    t.setAttribute('text-anchor', idx === 0 ? 'start' : idx === DAYS - 1 ? 'end' : 'middle');
+    t.setAttribute('font-size', '11'); t.setAttribute('fill', '#8a97a8');
+    var dd = dates[idx];
+    t.textContent = ('0' + dd.getDate()).slice(-2) + '.' + ('0' + (dd.getMonth() + 1)).slice(-2);
+    chart.appendChild(t);
+  });
+
+  function polyline(values, color, width, dash) {
+    var pts = values.map(function (v, i) { return xAt(i).toFixed(1) + ',' + yAt(v).toFixed(1); }).join(' ');
+    var p = document.createElementNS(NS, 'polyline');
+    p.setAttribute('points', pts);
+    p.setAttribute('fill', 'none');
+    p.setAttribute('stroke', color);
+    p.setAttribute('stroke-width', width);
+    if (dash) p.setAttribute('stroke-dasharray', dash);
+    p.setAttribute('stroke-linecap', 'round'); p.setAttribute('stroke-linejoin', 'round');
+    chart.appendChild(p);
+    return p;
+  }
+
+  // Область под выручкой
+  var areaGrad = document.createElementNS(NS, 'linearGradient');
+  areaGrad.setAttribute('id', 'trendArea');
+  areaGrad.setAttribute('x1', '0'); areaGrad.setAttribute('y1', '0');
+  areaGrad.setAttribute('x2', '0'); areaGrad.setAttribute('y2', '1');
+  var a1 = document.createElementNS(NS, 'stop'); a1.setAttribute('offset', '0'); a1.setAttribute('stop-color', '#2563eb'); a1.setAttribute('stop-opacity', '.22');
+  var a2 = document.createElementNS(NS, 'stop'); a2.setAttribute('offset', '1'); a2.setAttribute('stop-color', '#2563eb'); a2.setAttribute('stop-opacity', '0');
+  areaGrad.appendChild(a1); areaGrad.appendChild(a2);
+  chart.appendChild(areaGrad);
+
+  var areaPath = revenue.map(function (v, i) { return (i ? 'L' : 'M') + xAt(i).toFixed(1) + ',' + yAt(v).toFixed(1); }).join(' ');
+  var area = document.createElementNS(NS, 'path');
+  area.setAttribute('d', areaPath + ' L' + xAt(DAYS - 1).toFixed(1) + ',' + yAt(0) + ' L' + xAt(0).toFixed(1) + ',' + yAt(0) + ' Z');
+  area.setAttribute('fill', 'url(#trendArea)');
+  chart.appendChild(area);
+
+  polyline(revenue, '#2563eb', 2.4);
+  polyline(cost, '#f97316', 1.8, '5 4');
+  polyline(profit, '#0d9488', 1.8);
+
+  // Hover-слой
+  var hoverLine = document.createElementNS(NS, 'line');
+  hoverLine.setAttribute('y1', padT); hoverLine.setAttribute('y2', padT + plotH);
+  hoverLine.setAttribute('stroke', '#cbd5e1'); hoverLine.setAttribute('stroke-width', '1');
+  hoverLine.setAttribute('stroke-dasharray', '3 3');
+  hoverLine.style.opacity = '0';
+  chart.appendChild(hoverLine);
+
+  var dots = ['#2563eb', '#f97316', '#0d9488'].map(function (c) {
+    var circle = document.createElementNS(NS, 'circle');
+    circle.setAttribute('r', '4'); circle.setAttribute('fill', c);
+    circle.setAttribute('stroke', '#fff'); circle.setAttribute('stroke-width', '1.6');
+    circle.style.opacity = '0';
+    chart.appendChild(circle);
+    return circle;
+  });
+
+  var overlay = document.createElementNS(NS, 'rect');
+  overlay.setAttribute('x', padL); overlay.setAttribute('width', plotW);
+  overlay.setAttribute('y', padT); overlay.setAttribute('height', plotH);
+  overlay.setAttribute('fill', 'transparent');
+  chart.appendChild(overlay);
+
+  function nearestIndex(evt) {
+    var rect = chart.getBoundingClientRect();
+    var scale = W / rect.width;
+    var mx = (evt.clientX - rect.left) * scale;
+    var idx = Math.round((mx - padL) / (plotW / (DAYS - 1)));
+    return Math.max(0, Math.min(DAYS - 1, idx));
+  }
+
+  overlay.addEventListener('mousemove', function (evt) {
+    var i = nearestIndex(evt);
+    var x = xAt(i);
+    hoverLine.setAttribute('x1', x); hoverLine.setAttribute('x2', x);
+    hoverLine.style.opacity = '1';
+
+    var vals = [revenue[i], cost[i], profit[i]];
+    dots.forEach(function (d, k) {
+      d.setAttribute('cx', x); d.setAttribute('cy', yAt(vals[k]));
+      d.style.opacity = '1';
+    });
+
+    var dd = dates[i];
+    var dateStr = ('0' + dd.getDate()).slice(-2) + '.' + ('0' + (dd.getMonth() + 1)).slice(-2) + '.' + dd.getFullYear();
+    tip.innerHTML =
+      '<div class="tt-date">' + dateStr + '</div>' +
+      '<div class="tt-row"><span class="tt-dot" style="background:#2563eb"></span>Выручка<span class="tt-val">' + money(revenue[i] * 1000) + '</span></div>' +
+      '<div class="tt-row"><span class="tt-dot" style="background:#f97316"></span>Себестоимость<span class="tt-val">' + money(cost[i] * 1000) + '</span></div>' +
+      '<div class="tt-row"><span class="tt-dot" style="background:#0d9488"></span>Прибыль<span class="tt-val">' + money(profit[i] * 1000) + '</span></div>';
+
+    var wrapRect = tip.parentElement.getBoundingClientRect();
+    var chartRect = chart.getBoundingClientRect();
+    var tx = evt.clientX - chartRect.left + 16;
+    if (tx + 170 > chartRect.width) tx = evt.clientX - chartRect.left - 186;
+    var ty = evt.clientY - chartRect.top - 10;
+    tip.style.left = tx + 'px';
+    tip.style.top = Math.max(0, ty) + 'px';
+    tip.style.opacity = '1';
+  });
+
+  overlay.addEventListener('mouseleave', function () {
+    hoverLine.style.opacity = '0';
+    dots.forEach(function (d) { d.style.opacity = '0'; });
+    tip.style.opacity = '0';
+  });
+})();
+</script>
+
+<script>
+/* ============================================================
+   Выезжающая панель создания записи (только для макета).
+   Кнопки с data-drawer="sale|receipt|writeoff|issue|capitalization|
+   product|warehouse|unit|sku" открывают соответствующий drawer.
+   ============================================================ */
+(function () {
+  'use strict';
+
+  var body = document.body;
+  var closeBtn = document.getElementById('drawerClose');
+  var backdrop = document.getElementById('drawerBackdrop');
+  var title = document.getElementById('drawerTitle');
+  var sub = document.getElementById('drawerSub');
+  var hint = document.getElementById('drawerHint');
+  var saveBtn = document.getElementById('drawerSave');
+  var docForm = document.querySelector('.drawer-form[data-form="document"]');
+
+  var DOC_TYPES = ['sale', 'receipt', 'writeoff', 'issue', 'capitalization'];
+
+  var META = {
+    sale:           { title: 'Новая реализация',    sub: 'Черновик · можно вернуться позже', save: 'Сохранить черновик' },
+    receipt:        { title: 'Новый приход',        sub: 'Черновик · можно вернуться позже', save: 'Сохранить черновик' },
+    writeoff:       { title: 'Новое списание',      sub: 'Черновик · можно вернуться позже', save: 'Сохранить черновик' },
+    issue:          { title: 'Новый расход',        sub: 'Черновик · можно вернуться позже', save: 'Сохранить черновик' },
+    capitalization: { title: 'Новое оприходование', sub: 'Черновик · можно вернуться позже', save: 'Сохранить черновик' },
+    product:        { title: 'Новый товар',         sub: 'Справочник · товары', save: 'Добавить товар' },
+    warehouse:      { title: 'Новый склад',         sub: 'Справочник · склады', save: 'Добавить склад' },
+    unit:           { title: 'Новая единица измерения', sub: 'Справочник · ОКЕИ', save: 'Добавить единицу' },
+    sku:            { title: 'Новый SKU маркетплейса', sub: 'Справочник · SKU', save: 'Добавить SKU' }
+  };
+
+  var DOC_HINT = 'Черновик не повлияет на остатки';
+  var CAT_HINT = 'Запись появится в справочнике';
+
+  function open(type) {
+    var m = META[type] || META.sale;
+    title.textContent = m.title;
+    sub.textContent = m.sub;
+    saveBtn.textContent = m.save;
+
+    var isDoc = DOC_TYPES.indexOf(type) !== -1;
+
+    document.querySelectorAll('.drawer-form').forEach(function (f) {
+      if (f === docForm) {
+        f.classList.toggle('hidden', !isDoc);
+      } else {
+        f.classList.toggle('hidden', f.getAttribute('data-form') !== type);
+      }
+    });
+
+    hint.textContent = isDoc ? DOC_HINT : CAT_HINT;
+
+    document.querySelectorAll('.doc-field').forEach(function (el) {
+      el.classList.toggle('hidden', el.getAttribute('data-docfield') !== type);
+    });
+
+    body.classList.add('drawer-open');
+    closeBtn.focus();
+  }
+
+  function close() { body.classList.remove('drawer-open'); }
+
+  document.querySelectorAll('[data-drawer]').forEach(function (btn) {
+    btn.addEventListener('click', function () { open(btn.dataset.drawer); });
+  });
+
+  closeBtn.addEventListener('click', close);
+  backdrop.addEventListener('click', close);
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') close();
+  });
+})();
+</script>
+</body>
+</html>

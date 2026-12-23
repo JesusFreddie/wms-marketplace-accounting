@@ -1,0 +1,159 @@
+@page "/lots/{Id:int}"
+@inject ReportService Reports
+
+<PageTitle>@(_details is null ? "Партия" : $"Партия №{_details.Lot.LotId}") · WMS</PageTitle>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+    <a class="btn btn-ghost" href="/lots">← К партиям</a>
+}
+else if (_details is null)
+{
+    <div class="card"><div class="empty-state">Загрузка партии…</div></div>
+}
+else
+{
+    var d = _details;
+    var lot = d.Lot;
+    <div class="page-head">
+        <div>
+            <a class="back-link" href="/lots">← Партии</a>
+            <h1>Партия №@lot.LotId</h1>
+            <p class="muted">@lot.ProductName · @lot.Sku · @lot.WarehouseName</p>
+        </div>
+        <div class="page-actions">
+            <a class="btn btn-ghost" href="@($"/lots?warehouseId={lot.WarehouseId}&productId={lot.ProductId}&onlyAvailable=false")">Все партии товара</a>
+        </div>
+    </div>
+
+    <section class="card">
+        <div class="info-grid">
+            <div class="info-item">
+                <span class="info-label">Товар</span>
+                <span class="info-value">@lot.ProductName <span class="cell-sub">@lot.Sku</span></span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Склад</span>
+                <span class="info-value">@lot.WarehouseName</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Дата партии</span>
+                <span class="info-value">@Fmt.Date(lot.DocDate)</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Цена за единицу хранения</span>
+                <span class="info-value">@Fmt.Money(lot.UnitCost)</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Начальное количество</span>
+                <span class="info-value">@Fmt.Qty(lot.InitialQuantity) @lot.UnitShortName</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Текущий остаток</span>
+                <span class="info-value info-value-strong">@Fmt.Qty(lot.Quantity) @lot.UnitShortName</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Стоимость остатка</span>
+                <span class="info-value info-value-strong">@Fmt.Money(lot.Amount)</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Источник партии</span>
+                <span class="info-value">
+                    @if (lot.SourceDocId is int docId && lot.SourceDocType is DocumentType docType)
+                    {
+                        <a href="@($"/documents/{docType}/{docId}")">@docType.ToTitle() № @lot.SourceDocNumber</a>
+                    }
+                    else
+                    {
+                        <span>—</span>
+                    }
+                </span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Нетто списано из партии</span>
+                <span class="info-value">@Fmt.Qty(d.NetConsumedQuantity) @lot.UnitShortName · @Fmt.Money(d.NetConsumedAmount)</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Прямые движения по партии</span>
+                <span class="info-value">@Fmt.Qty(d.DirectQuantity) @lot.UnitShortName · @Fmt.Money(d.DirectAmount)</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>История партии</h2>
+                <p class="muted">Каждое событие — движение регистра или доля партии в расходном движении (LotConsumption).</p>
+            </div>
+        </div>
+        @if (d.Events.Count == 0)
+        {
+            <div class="empty-state">Событий по партии нет.</div>
+        }
+        else
+        {
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>Дата</th>
+                            <th>Документ</th>
+                            <th>Операция</th>
+                            <th class="num">Влияние на кол-во</th>
+                            <th class="num">Влияние на стоимость</th>
+                            <th>Примечание</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var e in d.Events)
+                        {
+                            <tr>
+                                <td class="nowrap">@Fmt.Date(e.DocDate)</td>
+                                <td class="nowrap">
+                                    <a href="@($"/documents/{e.DocType}/{e.DocumentId}")">@e.DocType.ToTitle() № @e.DocumentNumber</a>
+                                </td>
+                                <td>@e.Operation</td>
+                                <td class="num nowrap @(e.QuantityEffect < 0 ? "neg" : "pos")">@Fmt.QtySigned(e.QuantityEffect) @lot.UnitShortName</td>
+                                <td class="num nowrap @(e.AmountEffect < 0 ? "neg" : "pos")">@Fmt.MoneySigned(e.AmountEffect)</td>
+                                <td>@e.Note</td>
+                            </tr>
+                        }
+                    </tbody>
+                    <tfoot>
+                        <tr>
+                            <td colspan="3">Текущий остаток партии</td>
+                            <td class="num">@Fmt.Qty(d.Events.Sum(e => e.QuantityEffect)) @lot.UnitShortName</td>
+                            <td class="num">@Fmt.Money(d.Events.Sum(e => e.AmountEffect))</td>
+                            <td></td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        }
+    </section>
+}
+
+@code {
+    [Parameter] public int Id { get; set; }
+
+    private LotDetails? _details;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        try
+        {
+            _details = await Reports.GetLotDetailsAsync(Id);
+            if (_details is null)
+                _error = $"Партия №{Id} не найдена.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _details = null;
+        }
+    }
+}

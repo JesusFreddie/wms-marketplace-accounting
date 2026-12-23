@@ -1,0 +1,160 @@
+@page "/lots"
+@inject ReportService Reports
+@inject CatalogService Catalog
+@inject NavigationManager Nav
+
+<PageTitle>Партии · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Партии</h1>
+        <p class="muted">Партионный учёт: цена за единицу хранения, начальное количество, текущий остаток и источник партии.</p>
+    </div>
+</div>
+
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Склад</label>
+            <select class="input" @bind="_selectedWarehouseId">
+                <option value="">Все склады</option>
+                @foreach (var w in _warehouses)
+                {
+                    <option value="@w.Id">@w.Name</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Товар</label>
+            <select class="input" @bind="_selectedProductId">
+                <option value="">Все товары</option>
+                @foreach (var p in _products)
+                {
+                    <option value="@p.Id">@p.Sku · @p.Name</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group filter-check">
+            <label class="checkbox-line">
+                <input type="checkbox" @bind="_onlyAvailable" />
+                <span>Только с остатком</span>
+            </label>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-primary" @onclick="ApplyFilter">Показать</button>
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+<section class="card">
+    @if (_rows.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-title">Партий не найдено</div>
+            <div>Измените фильтры или проведите приход товара.</div>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Партия</th>
+                        <th>Дата</th>
+                        <th>Склад</th>
+                        <th>Товар</th>
+                        <th class="num">Цена ед.</th>
+                        <th class="num">Начальное кол-во</th>
+                        <th class="num">Остаток</th>
+                        <th class="num">Стоимость остатка</th>
+                        <th>Источник</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var lot in _rows)
+                    {
+                        <tr class="@(lot.Quantity <= 0m ? "row-muted" : string.Empty)">
+                            <td class="nowrap"><a class="doc-link" href="@($"/lots/{lot.LotId}")">№@lot.LotId</a></td>
+                            <td class="nowrap">@Fmt.Date(lot.DocDate)</td>
+                            <td>@lot.WarehouseName</td>
+                            <td>
+                                <div>@lot.ProductName</div>
+                                <div class="cell-sub">@lot.Sku</div>
+                            </td>
+                            <td class="num nowrap">@Fmt.Money(lot.UnitCost)</td>
+                            <td class="num nowrap">@Fmt.Qty(lot.InitialQuantity) @lot.UnitShortName</td>
+                            <td class="num nowrap">@Fmt.Qty(lot.Quantity) @lot.UnitShortName</td>
+                            <td class="num nowrap">@Fmt.Money(lot.Amount)</td>
+                            <td class="nowrap">
+                                @if (lot.SourceDocId is int docId && lot.SourceDocType is DocumentType docType)
+                                {
+                                    <a href="@($"/documents/{docType}/{docId}")">@docType.ToTitle() № @lot.SourceDocNumber</a>
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="7">Итого стоимость остатков</td>
+                        <td class="num">@Fmt.Money(_rows.Sum(l => l.Amount))</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "warehouseId")] public int? WarehouseIdQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "productId")] public int? ProductIdQuery { get; set; }
+    [SupplyParameterFromQuery(Name = "onlyAvailable")] public bool? OnlyAvailableQuery { get; set; }
+
+    private List<Warehouse> _warehouses = new();
+    private List<Product> _products = new();
+    private List<LotRow> _rows = new();
+    private int? _selectedWarehouseId;
+    private int? _selectedProductId;
+    private bool _onlyAvailable = true;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        _selectedWarehouseId = WarehouseIdQuery;
+        _selectedProductId = ProductIdQuery;
+        _onlyAvailable = OnlyAvailableQuery ?? true;
+
+        try
+        {
+            _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            _products = (await Catalog.GetProductsAsync()).OrderBy(p => p.Sku).ToList();
+            _rows = await Reports.GetLotsAsync(_selectedWarehouseId, _selectedProductId, _onlyAvailable);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _rows = new List<LotRow>();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        var query = new List<string>();
+        if (_selectedWarehouseId is int wid) query.Add($"warehouseId={wid}");
+        if (_selectedProductId is int pid) query.Add($"productId={pid}");
+        query.Add($"onlyAvailable={(_onlyAvailable ? "true" : "false")}");
+        Nav.NavigateTo("/lots?" + string.Join("&", query));
+    }
+}

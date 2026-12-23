@@ -1,0 +1,181 @@
+@page "/catalog/products"
+@inject CatalogService Catalog
+
+<PageTitle>Товары · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Товары</h1>
+        <p class="muted">Номенклатура: внутренний артикул (SKU), единица измерения, ставка НДС и признак активности.</p>
+    </div>
+    <div class="page-actions">
+        <button type="button" class="btn btn-primary" @onclick="StartCreate">＋ Добавить товар</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_editing is not null)
+{
+    var e = _editing;
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>@(e.Id is null ? "Новый товар" : $"Редактирование товара #{e.Id}")</h2>
+                <p class="muted">Артикул уникален. Единица измерения определяет, допускается ли дробное количество.</p>
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="form-field">
+                <label class="form-label">Внутренний артикул (SKU)</label>
+                <input class="input" @bind="e.Sku" placeholder="SKU-007" />
+            </div>
+            <div class="form-field form-field-wide">
+                <label class="form-label">Наименование</label>
+                <input class="input" @bind="e.Name" placeholder="Название товара" />
+            </div>
+            <div class="form-field">
+                <label class="form-label">Единица измерения</label>
+                <select class="input" @bind="e.UnitId">
+                    @foreach (var u in _units)
+                    {
+                        <option value="@u.Id">@u.Name (@u.ShortName), ОКЕИ @u.OkeiCode</option>
+                    }
+                </select>
+            </div>
+            <div class="form-field">
+                <label class="form-label">Ставка НДС, %</label>
+                <input class="input" type="text" inputmode="decimal" @bind="e.VatRate" />
+            </div>
+            <div class="form-field">
+                <label class="checkbox-line">
+                    <input type="checkbox" @bind="e.IsActive" />
+                    <span>Активен</span>
+                </label>
+            </div>
+        </div>
+        <div class="action-bar">
+            <button type="button" class="btn btn-primary" @onclick="SaveAsync">Сохранить</button>
+            <button type="button" class="btn btn-ghost" @onclick="CancelEdit">Отмена</button>
+        </div>
+    </section>
+}
+
+<section class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>SKU</th>
+                    <th>Наименование</th>
+                    <th>Единица</th>
+                    <th class="num">НДС</th>
+                    <th>Статус</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var p in _products)
+                {
+                    <tr class="@(p.IsActive ? string.Empty : "row-muted")">
+                        <td class="nowrap"><strong>@p.Sku</strong></td>
+                        <td>@p.Name</td>
+                        <td>@(p.Unit?.Name ?? "—") <span class="cell-sub">@(p.Unit?.ShortName)</span></td>
+                        <td class="num">@Fmt.Percent(p.VatRate)</td>
+                        <td>
+                            @if (p.IsActive)
+                            {
+                                <span class="badge badge-posted">Активен</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-draft">Неактивен</span>
+                            }
+                        </td>
+                        <td class="nowrap"><button type="button" class="btn btn-sm btn-ghost" @onclick="() => StartEdit(p)">Изменить</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @if (_products.Count == 0)
+    {
+        <div class="empty-state">Товаров пока нет. Добавьте первый товар.</div>
+    }
+</section>
+
+@code {
+    private List<Product> _products = new();
+    private List<Unit> _units = new();
+    private ProductInput? _editing;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        _products = await Catalog.GetProductsAsync();
+        _units = await Catalog.GetUnitsAsync();
+    }
+
+    private void StartCreate()
+    {
+        _message = null;
+        _error = null;
+        _editing = new ProductInput
+        {
+            UnitId = _units.FirstOrDefault()?.Id ?? 0,
+            VatRate = 20m,
+            IsActive = true
+        };
+    }
+
+    private void StartEdit(Product product)
+    {
+        _message = null;
+        _error = null;
+        _editing = new ProductInput
+        {
+            Id = product.Id,
+            Sku = product.Sku,
+            Name = product.Name,
+            UnitId = product.UnitId,
+            VatRate = product.VatRate,
+            IsActive = product.IsActive
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _editing = null;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_editing is null) return;
+        _error = null;
+        _message = null;
+        var result = await Catalog.SaveProductAsync(_editing);
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            return;
+        }
+
+        _editing = null;
+        _message = "Товар сохранён.";
+        await LoadAsync();
+    }
+}

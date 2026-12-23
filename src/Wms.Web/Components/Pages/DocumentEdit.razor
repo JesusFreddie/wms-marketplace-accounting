@@ -1,0 +1,467 @@
+@page "/documents/{Type}/new"
+@page "/documents/{Type}/{Id:int}/edit"
+@inject CatalogService Catalog
+@inject DocumentService Documents
+@inject ReportService Reports
+@inject NavigationManager Nav
+
+<PageTitle>@(_docType is null ? "Документ" : (_id is null ? $"Новый документ: {_docType.Value.ToTitle()}" : $"Редактирование: {_docType.Value.ToTitle()}")) · WMS</PageTitle>
+
+@if (!string.IsNullOrEmpty(_error) && _input is null)
+{
+    <div class="alert alert-error">@_error</div>
+    <a class="btn btn-ghost" href="@ListUrl()">← К списку</a>
+}
+else if (_loading || _input is null || _docType is null)
+{
+    <div class="card"><div class="empty-state">Загрузка формы…</div></div>
+}
+else
+{
+    var type = _docType.Value;
+    <div class="page-head">
+        <div>
+            <a class="back-link" href="@BackUrl()">← @( _id is null ? type.PluralTitle() : "К документу")</a>
+            <h1>@(_id is null ? $"Новый документ: {type.ToTitle()}" : $"Редактирование: {type.ToTitle()} № {_number}")</h1>
+            <p class="muted">@type.Description()</p>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="alert alert-error">@_error</div>
+    }
+
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>Шапка документа</h2>
+                <p class="muted">
+                    @(_id is null ? "Номер будет присвоен автоматически при сохранении." : $"Номер документа: {_number}") · Черновик не влияет на остатки до проведения.
+                </p>
+            </div>
+        </div>
+
+        <div class="form-grid">
+            <div class="form-field">
+                <label class="form-label">Дата документа</label>
+                <DateField @bind-Value="_input.DocDate" />
+            </div>
+            <div class="form-field">
+                <label class="form-label">Склад</label>
+                <select class="input" value="@_input.WarehouseId" @onchange="OnWarehouseChanged">
+                    @foreach (var w in _warehouses)
+                    {
+                        <option value="@w.Id">@w.Name (@w.Code)</option>
+                    }
+                </select>
+            </div>
+            @if (type == DocumentType.WriteOff)
+            {
+                <div class="form-field">
+                    <label class="form-label">Причина списания</label>
+                    <select class="input" @bind="_input.WriteOffReason">
+                        @foreach (var reason in Enum.GetValues<WriteOffReason>())
+                        {
+                            <option value="@reason">@reason.ToTitle()</option>
+                        }
+                    </select>
+                </div>
+            }
+            <div class="form-field form-field-wide">
+                <label class="form-label">Комментарий</label>
+                <input class="input" maxlength="1000" placeholder="Необязательно" @bind="_input.Comment" />
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>Строки документа</h2>
+                <p class="muted">
+                    @if (type == DocumentType.Sale)
+                    {
+                        <span>Количество — в единицах товара. Цена продажи умножается на количество; себестоимость спишется по FIFO при проведении. Площадка и внешний заказ необязательны, но задаются парой.</span>
+                    }
+                    else if (type == DocumentType.Receipt)
+                    {
+                        <span>Цена указывается за единицу хранения. Партия создаётся с количеством = количество × коэффициент по цене строки.</span>
+                    }
+                    else if (type == DocumentType.Capitalization)
+                    {
+                        <span>Без возврата в партию создаётся новая партия по цене строки. Возврат в исходную партию требует выбрать партию и не превышает нетто списанное из неё количество.</span>
+                    }
+                    else
+                    {
+                        <span>Количество — в единицах товара. Партия не выбрана — списание по FIFO; можно указать конкретную партию. Сумма определяется при проведении.</span>
+                    }
+                </p>
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="table edit-table">
+                <thead>
+                    <tr>
+                        <th>№</th>
+                        <th style="min-width: 260px">Товар</th>
+                        <th style="width: 110px">Кол-во</th>
+                        <th style="width: 95px">Коэф.</th>
+                        @if (type == DocumentType.Sale)
+                        {
+                            <th style="width: 130px">Цена продажи</th>
+                            <th style="min-width: 190px">Партия</th>
+                            <th style="width: 150px">Площадка</th>
+                            <th style="min-width: 160px">Внешний заказ</th>
+                        }
+                        else if (type == DocumentType.Receipt)
+                        {
+                            <th style="width: 150px">Цена за ед. хранения</th>
+                        }
+                        else if (type == DocumentType.Capitalization)
+                        {
+                            <th style="width: 130px">Возврат в партию</th>
+                            <th style="min-width: 200px">Партия / цена</th>
+                        }
+                        else
+                        {
+                            <th style="min-width: 200px">Партия</th>
+                        }
+                        <th class="num" style="width: 130px">Сумма</th>
+                        <th style="width: 44px"></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < _input.Lines.Count; i++)
+                    {
+                        var line = _input.Lines[i];
+                        var number = i + 1;
+                        <tr>
+                            <td class="muted">@number</td>
+                            <td>
+                                <select class="input" value="@line.ProductId" @onchange="e => OnProductChanged(line, e)">
+                                    @foreach (var p in _products)
+                                    {
+                                        <option value="@p.Id">@p.Sku · @p.Name@(p.IsActive ? string.Empty : " (неактивен)")</option>
+                                    }
+                                </select>
+                                <div class="cell-sub">Единица: @UnitShort(line.ProductId)</div>
+                            </td>
+                            <td>
+                                <input class="input input-num" type="text" inputmode="decimal" @bind="line.Quantity" />
+                            </td>
+                            <td>
+                                <input class="input input-num" type="text" inputmode="decimal" @bind="line.ConversionFactor" />
+                            </td>
+
+                            @if (type == DocumentType.Sale)
+                            {
+                                <td>
+                                    <input class="input input-num" type="text" inputmode="decimal" @bind="line.Price" />
+                                </td>
+                                <td>
+                                    <select class="input" @bind="line.LotId">
+                                        <option value="">FIFO (авто)</option>
+                                        @foreach (var lot in LotsFor(line))
+                                        {
+                                            <option value="@lot.LotId">№@lot.LotId · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <select class="input" @bind="line.Marketplace">
+                                        <option value="">— нет —</option>
+                                        @foreach (var mp in Enum.GetValues<Marketplace>())
+                                        {
+                                            <option value="@mp">@mp.ToTitle()</option>
+                                        }
+                                    </select>
+                                </td>
+                                <td>
+                                    <input class="input" maxlength="100" placeholder="Номер заказа" @bind="line.ExternalOrderId" />
+                                </td>
+                            }
+                            else if (type == DocumentType.Receipt)
+                            {
+                                <td>
+                                    <input class="input input-num" type="text" inputmode="decimal" @bind="line.Price" />
+                                </td>
+                            }
+                            else if (type == DocumentType.Capitalization)
+                            {
+                                <td>
+                                    <label class="checkbox-line">
+                                        <input type="checkbox" checked="@line.ReturnToOriginalLot" @onchange="e => OnReturnToggle(line, e)" />
+                                        <span>в исходную</span>
+                                    </label>
+                                </td>
+                                <td>
+                                    @if (line.ReturnToOriginalLot)
+                                    {
+                                        <select class="input" @bind="line.LotId">
+                                            <option value="">Выберите партию</option>
+                                            @foreach (var lot in LotsFor(line))
+                                            {
+                                                <option value="@lot.LotId">№@lot.LotId · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
+                                            }
+                                        </select>
+                                    }
+                                    else
+                                    {
+                                        <input class="input input-num" type="text" inputmode="decimal" @bind="line.Price" placeholder="Цена за ед. хранения" />
+                                    }
+                                </td>
+                            }
+                            else
+                            {
+                                <td>
+                                    <select class="input" @bind="line.LotId">
+                                        <option value="">FIFO (авто)</option>
+                                        @foreach (var lot in LotsFor(line))
+                                        {
+                                            <option value="@lot.LotId">№@lot.LotId · @Fmt.Date(lot.DocDate) · остаток @Fmt.Qty(lot.Quantity) @lot.UnitShortName</option>
+                                        }
+                                    </select>
+                                </td>
+                            }
+
+                            <td class="num nowrap">
+                                @if (IsCostCalculated(type, line))
+                                {
+                                    <span class="muted">@(type == DocumentType.Capitalization ? "по цене партии" : "по FIFO")</span>
+                                }
+                                else
+                                {
+                                    @Fmt.Money(CalcPreview(line))
+                                }
+                            </td>
+                            <td>
+                                <button type="button" class="icon-btn" title="Удалить строку" disabled="@(_input.Lines.Count <= 1)"
+                                        @onclick="() => RemoveLine(line)">✕</button>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+
+        <div class="edit-footer">
+            <button type="button" class="btn btn-ghost" @onclick="AddLine">＋ Добавить строку</button>
+            <div class="edit-total">
+                <span class="muted">Предварительная сумма:</span>
+                <strong>@Fmt.Money(_input.Lines.Sum(CalcPreview))</strong>
+            </div>
+        </div>
+        @if (type is DocumentType.Issue or DocumentType.WriteOff)
+        {
+            <div class="card-foot muted">Итоговая сумма и себестоимость будут рассчитаны по FIFO при проведении документа.</div>
+        }
+    </section>
+
+    <div class="action-bar">
+        <button type="button" class="btn btn-primary" disabled="@_saving" @onclick="SaveAsync">
+            @(_saving ? "Сохранение…" : "Сохранить черновик")
+        </button>
+        <a class="btn btn-ghost" href="@BackUrl()">Отмена</a>
+        <span class="muted">После сохранения черновик можно проверить и провести.</span>
+    </div>
+}
+
+@code {
+    [Parameter] public string Type { get; set; } = string.Empty;
+    [Parameter] public int? Id { get; set; }
+
+    private DocumentType? _docType;
+    private int? _id;
+    private string? _number;
+    private DocumentInput? _input;
+    private List<Warehouse> _warehouses = new();
+    private List<Product> _products = new();
+    private Dictionary<int, Product> _productMap = new();
+    private Dictionary<int, Unit> _unitMap = new();
+    private List<LotRow> _lots = new();
+    private bool _loading = true;
+    private bool _saving;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        _loading = true;
+
+        if (!Enum.TryParse<DocumentType>(Type, ignoreCase: true, out var type) || !Enum.IsDefined(typeof(DocumentType), type))
+        {
+            _docType = null;
+            _input = null;
+            _error = "Неизвестный тип документа.";
+            _loading = false;
+            return;
+        }
+
+        _docType = type;
+        _id = Id;
+        try
+        {
+            _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            _products = (await Catalog.GetProductsAsync()).OrderBy(p => p.Sku).ToList();
+            _productMap = _products.ToDictionary(p => p.Id);
+            _unitMap = (await Catalog.GetUnitsAsync()).ToDictionary(u => u.Id);
+            _lots = await Reports.GetLotsAsync(null, null, onlyAvailable: true);
+
+            if (Id is int docId)
+            {
+                var draft = await Documents.GetDraftAsync(type, docId);
+                if (!draft.IsSuccess || draft.Value is null)
+                {
+                    _input = null;
+                    _error = draft.Error ?? "Черновик не найден.";
+                    return;
+                }
+
+                _input = draft.Value;
+                _number = draft.Value.Number;
+                if (_input.Lines.Count == 0)
+                    _input.Lines.Add(NewLine());
+            }
+            else
+            {
+                var firstProduct = _products.FirstOrDefault(p => p.IsActive) ?? _products.FirstOrDefault();
+                var firstWarehouse = _warehouses.FirstOrDefault(w => w.IsActive) ?? _warehouses.FirstOrDefault();
+                _input = new DocumentInput
+                {
+                    DocDate = DateOnly.FromDateTime(DateTime.Today),
+                    WarehouseId = firstWarehouse?.Id ?? 0,
+                    WriteOffReason = type == DocumentType.WriteOff ? WriteOffReason.Shortage : null,
+                    Lines = new List<DocumentLineInput>()
+                };
+                var line = NewLine();
+                line.ProductId = firstProduct?.Id ?? 0;
+                _input.Lines.Add(line);
+                _number = null;
+            }
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _input = null;
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private DocumentLineInput NewLine() => new()
+    {
+        ProductId = _products.FirstOrDefault(p => p.IsActive)?.Id ?? _products.FirstOrDefault()?.Id ?? 0,
+        Quantity = 1m,
+        Price = 0m,
+        ConversionFactor = 1m
+    };
+
+    private Product? ProductById(int id) => _productMap.GetValueOrDefault(id);
+
+    private string UnitShort(int productId)
+    {
+        var product = ProductById(productId);
+        if (product is null) return string.Empty;
+        return product.Unit?.ShortName ?? _unitMap.GetValueOrDefault(product.UnitId)?.ShortName ?? string.Empty;
+    }
+
+    private IEnumerable<LotRow> LotsFor(DocumentLineInput line) =>
+        _lots.Where(l => l.ProductId == line.ProductId &&
+                         l.WarehouseId == _input!.WarehouseId &&
+                         l.Quantity > 0m);
+
+    private static bool IsCostCalculated(DocumentType type, DocumentLineInput line) =>
+        type is DocumentType.Issue or DocumentType.WriteOff ||
+        (type == DocumentType.Capitalization && line.ReturnToOriginalLot);
+
+    private decimal CalcPreview(DocumentLineInput line)
+    {
+        if (_docType is not DocumentType type) return 0m;
+        try
+        {
+            return DocumentRules.CalculateDraftAmount(
+                type, line.Quantity, line.ConversionFactor, line.Price, line.ReturnToOriginalLot);
+        }
+        catch (DomainException)
+        {
+            return 0m;
+        }
+    }
+
+    private void AddLine()
+    {
+        _input?.Lines.Add(NewLine());
+    }
+
+    private void RemoveLine(DocumentLineInput line)
+    {
+        if (_input is null || _input.Lines.Count <= 1) return;
+        _input.Lines.Remove(line);
+    }
+
+    private void OnWarehouseChanged(ChangeEventArgs e)
+    {
+        if (_input is null || !int.TryParse(e.Value?.ToString(), out var id)) return;
+        _input.WarehouseId = id;
+        foreach (var line in _input.Lines)
+            line.LotId = null;
+    }
+
+    private void OnProductChanged(DocumentLineInput line, ChangeEventArgs e)
+    {
+        if (!int.TryParse(e.Value?.ToString(), out var id)) return;
+        line.ProductId = id;
+        line.LotId = null;
+    }
+
+    private void OnReturnToggle(DocumentLineInput line, ChangeEventArgs e)
+    {
+        line.ReturnToOriginalLot = e.Value is bool value && value;
+        if (line.ReturnToOriginalLot)
+        {
+            line.Price = 0m;
+        }
+        else
+        {
+            line.LotId = null;
+        }
+    }
+
+    private string ListUrl() =>
+        _docType is DocumentType t ? $"/documents/{t}" : "/";
+
+    private string BackUrl() =>
+        _docType is DocumentType t
+            ? (_id is int id ? $"/documents/{t}/{id}" : $"/documents/{t}")
+            : "/";
+
+    private async Task SaveAsync()
+    {
+        if (_input is null || _docType is not DocumentType type) return;
+        _saving = true;
+        _error = null;
+        try
+        {
+            var result = await Documents.SaveDraftAsync(type, _id, _input);
+            if (!result.IsSuccess)
+            {
+                _error = result.Error;
+                return;
+            }
+
+            Nav.NavigateTo($"/documents/{type}/{result.Value}");
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

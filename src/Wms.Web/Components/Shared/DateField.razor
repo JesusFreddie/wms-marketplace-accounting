@@ -1,0 +1,15 @@
+@* Нативное поле даты: значение всегда в формате yyyy-MM-dd, независимо от культуры. *@
+<input type="date" class="@Class" value="@Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)" @onchange="OnChange" />
+
+@code {
+    [Parameter] public DateOnly Value { get; set; }
+    [Parameter] public EventCallback<DateOnly> ValueChanged { get; set; }
+    [Parameter] public string? Class { get; set; } = "input";
+
+    private async Task OnChange(ChangeEventArgs e)
+    {
+        var text = e.Value?.ToString();
+        if (DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var date))
+            await ValueChanged.InvokeAsync(date);
+    }
+}

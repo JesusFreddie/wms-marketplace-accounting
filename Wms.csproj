@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!--
+    Корневой лаунчер: позволяет запускать всё приложение из корня репозитория
+    одной командой `dotnet run`. Он собирает Wms.Web (через ProjectReference)
+    и запускает его как отдельный процесс с рабочим каталогом src/Wms.Web.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Wms.Launcher</RootNamespace>
+    <AssemblyName>Wms</AssemblyName>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Run.cs" />
+    <ProjectReference Include="src\Wms.Web\Wms.Web.csproj" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,131 @@
+@page "/stock"
+@inject ReportService Reports
+@inject CatalogService Catalog
+@inject NavigationManager Nav
+
+<PageTitle>Остатки · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Остатки</h1>
+        <p class="muted">Текущие остатки по регистру движений: количество и стоимость по складам и товарам.</p>
+    </div>
+    <div class="page-actions">
+        <a class="btn btn-ghost" href="/lots">Партии</a>
+        <a class="btn btn-ghost" href="/movements">Движения</a>
+    </div>
+</div>
+
+<section class="card filter-card">
+    <div class="filter-row">
+        <div class="filter-group filter-grow">
+            <label class="filter-label">Склад</label>
+            <select class="input" @bind="_selectedWarehouseId">
+                <option value="">Все склады</option>
+                @foreach (var w in _warehouses)
+                {
+                    <option value="@w.Id">@w.Name (@w.Code)</option>
+                }
+            </select>
+        </div>
+        <div class="filter-group filter-submit">
+            <button type="button" class="btn btn-primary" @onclick="ApplyFilter">Показать</button>
+        </div>
+    </div>
+</section>
+
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+<section class="card">
+    @if (_rows.Count == 0)
+    {
+        <div class="empty-state">
+            <div class="empty-title">Остатков нет</div>
+            <div>Проведите приход или измените фильтр склада.</div>
+        </div>
+    }
+    else
+    {
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>Склад</th>
+                        <th>SKU</th>
+                        <th>Товар</th>
+                        <th class="num">Количество</th>
+                        <th class="num">Стоимость</th>
+                        <th class="num">Средняя цена</th>
+                        <th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var row in _rows)
+                    {
+                        <tr>
+                            <td>@row.WarehouseName</td>
+                            <td class="nowrap">@row.Sku</td>
+                            <td>@row.ProductName</td>
+                            <td class="num nowrap">@Fmt.Qty(row.Quantity) @row.UnitShortName</td>
+                            <td class="num nowrap">@Fmt.Money(row.Amount)</td>
+                            <td class="num nowrap">@(row.Quantity == 0m ? "—" : Fmt.Money(row.Amount / row.Quantity))</td>
+                            <td class="nowrap">
+                                <a href="@($"/lots?warehouseId={row.WarehouseId}&productId={row.ProductId}&onlyAvailable=true")">Партии →</a>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="3">Итого</td>
+                        <td class="num">@Fmt.Qty(_rows.Sum(r => r.Quantity))</td>
+                        <td class="num">@Fmt.Money(_rows.Sum(r => r.Amount))</td>
+                        <td colspan="2"></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        <div class="table-summary">
+            <span>Позиций: <strong>@_rows.Count</strong></span>
+            <span>Стоимость запасов: <strong>@Fmt.Money(_rows.Sum(r => r.Amount))</strong></span>
+        </div>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "warehouseId")] public int? WarehouseIdQuery { get; set; }
+
+    private List<Warehouse> _warehouses = new();
+    private List<StockRow> _rows = new();
+    private int? _warehouseId;
+    private int? _selectedWarehouseId;
+    private string? _error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _error = null;
+        _warehouseId = WarehouseIdQuery;
+        _selectedWarehouseId = _warehouseId;
+        try
+        {
+            _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
+            _rows = await Reports.GetStockAsync(_warehouseId);
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+            _rows = new List<StockRow>();
+        }
+    }
+
+    private void ApplyFilter()
+    {
+        var url = "/stock";
+        if (_selectedWarehouseId is int id)
+            url += $"?warehouseId={id}";
+        Nav.NavigateTo(url);
+    }
+}

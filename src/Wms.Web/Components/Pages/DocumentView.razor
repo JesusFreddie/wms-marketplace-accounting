@@ -1,0 +1,435 @@
+@page "/documents/{Type}/{Id:int}"
+@inject DocumentQueryService Queries
+@inject DocumentPostingService Posting
+@inject DocumentService Documents
+@inject NavigationManager Nav
+
+<PageTitle>@(_doc is null ? "Документ" : $"{_doc.DocType.ToTitle()} № {_doc.Number}") · WMS</PageTitle>
+
+@if (!string.IsNullOrEmpty(_error) && _doc is null)
+{
+    <div class="alert alert-error">@_error</div>
+    <a class="btn btn-ghost" href="@ListUrl()">← К списку</a>
+}
+else if (_doc is null)
+{
+    <div class="card"><div class="empty-state">Загрузка документа…</div></div>
+}
+else
+{
+    var doc = _doc;
+    <div class="page-head">
+        <div>
+            <a class="back-link" href="@ListUrl()">← @doc.DocType.PluralTitle()</a>
+            <h1>@doc.DocType.ToTitle() № @doc.Number</h1>
+            <div class="badge-row">
+                @if (doc.IsReversed)
+                {
+                    <span class="badge badge-reversed">Сторнирован</span>
+                }
+                else if (doc.Status == DocumentStatus.Draft)
+                {
+                    <span class="badge badge-draft">Черновик</span>
+                }
+                else
+                {
+                    <span class="badge badge-posted">Проведён</span>
+                }
+                @if (doc.WriteOffReason is WriteOffReason reason)
+                {
+                    <span class="badge badge-neutral">Причина: @reason.ToTitle()</span>
+                }
+            </div>
+        </div>
+        <div class="page-actions">
+            @if (doc.Status == DocumentStatus.Draft)
+            {
+                <a class="btn btn-ghost" href="@($"/documents/{doc.DocType}/{doc.Id}/edit")">Редактировать</a>
+                <button type="button" class="btn btn-primary" disabled="@_busy" @onclick="PostAsync">Провести</button>
+                <button type="button" class="btn btn-danger-ghost" disabled="@_busy" @onclick="() => _confirmDelete = true">Удалить</button>
+            }
+            else if (!doc.IsReversed)
+            {
+                <button type="button" class="btn btn-warning-ghost" disabled="@_busy" @onclick="() => _confirmReverse = true">Сторнировать</button>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrEmpty(_message))
+    {
+        <div class="alert alert-success">@_message</div>
+    }
+    @if (!string.IsNullOrEmpty(_error))
+    {
+        <div class="alert alert-error">@_error</div>
+    }
+
+    @if (_confirmDelete)
+    {
+        <div class="confirm-panel">
+            <div>
+                <strong>Удалить черновик № @doc.Number?</strong>
+                <div class="muted">Черновик не создавал движений; действие необратимо.</div>
+            </div>
+            <div class="confirm-actions">
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _confirmDelete = false">Отмена</button>
+                <button type="button" class="btn btn-danger btn-sm" disabled="@_busy" @onclick="DeleteAsync">Удалить</button>
+            </div>
+        </div>
+    }
+
+    @if (_confirmReverse)
+    {
+        <div class="confirm-panel confirm-panel-warning">
+            <div>
+                <strong>Сторнировать документ № @doc.Number?</strong>
+                <div class="muted">
+                    Будут созданы обратные движения со ссылкой на исходные. Партии и остатки вернутся к состоянию до проведения;
+                    документ останется в статусе «Проведён» с отметкой о сторно.
+                </div>
+            </div>
+            <div class="confirm-actions">
+                <button type="button" class="btn btn-ghost btn-sm" @onclick="() => _confirmReverse = false">Отмена</button>
+                <button type="button" class="btn btn-warning btn-sm" disabled="@_busy" @onclick="ReverseAsync">Подтвердить сторно</button>
+            </div>
+        </div>
+    }
+
+    @if (doc.IsReversed)
+    {
+        <div class="alert alert-info">
+            Документ сторнирован @Fmt.When(doc.ReversedAt!.Value). Исходные движения погашены обратными движениями в регистре.
+        </div>
+    }
+    else if (doc.Status == DocumentStatus.Draft)
+    {
+        <div class="alert alert-info">Черновик не влияет на остатки и показатели. Движения будут созданы только при проведении.</div>
+    }
+
+    <section class="card">
+        <div class="info-grid">
+            <div class="info-item">
+                <span class="info-label">Дата документа</span>
+                <span class="info-value">@Fmt.Date(doc.DocDate)</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Склад</span>
+                <span class="info-value">@doc.WarehouseName <span class="cell-sub">@doc.WarehouseCode</span></span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Создан</span>
+                <span class="info-value">@Fmt.When(doc.CreatedAt)</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Проведён</span>
+                <span class="info-value">@(doc.PostedAt is null ? "—" : Fmt.When(doc.PostedAt.Value))</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Сторнирован</span>
+                <span class="info-value">@(doc.ReversedAt is null ? "—" : Fmt.When(doc.ReversedAt.Value))</span>
+            </div>
+            <div class="info-item">
+                <span class="info-label">Сумма по документу</span>
+                <span class="info-value info-value-strong">@Fmt.Money(doc.TotalAmount)</span>
+            </div>
+            <div class="info-item info-item-wide">
+                <span class="info-label">Комментарий</span>
+                <span class="info-value">@(string.IsNullOrWhiteSpace(doc.Comment) ? "—" : doc.Comment)</span>
+            </div>
+        </div>
+    </section>
+
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>Строки документа</h2>
+                <p class="muted">
+                    @if (doc.DocType == DocumentType.Sale)
+                    {
+                        <span>Цена — цена продажи; сумма строки — выручка. Себестоимость определяется по FIFO при проведении.</span>
+                    }
+                    else if (doc.DocType == DocumentType.Receipt)
+                    {
+                        <span>Цена — за единицу хранения; количество в партии = количество × коэффициент.</span>
+                    }
+                    else if (doc.DocType == DocumentType.Capitalization)
+                    {
+                        <span>Возврат в исходную партию идёт по цене этой партии; новая партия — по цене строки.</span>
+                    }
+                    else
+                    {
+                        <span>Сумма строки — себестоимость по FIFO, рассчитанная при проведении.</span>
+                    }
+                </p>
+            </div>
+        </div>
+
+        <div class="table-wrap">
+            <table class="table">
+                <thead>
+                    <tr>
+                        <th>№</th>
+                        <th>Товар</th>
+                        <th class="num">Кол-во</th>
+                        <th class="num">Коэф.</th>
+                        <th class="num">Цена</th>
+                        <th class="num">Сумма</th>
+                        <th>Партия / расшифровка по партиям</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var line in doc.Lines)
+                    {
+                        <tr>
+                            <td class="muted">@line.LineNo</td>
+                            <td>
+                                <div class="cell-title">@line.ProductName</div>
+                                <div class="cell-sub">@line.Sku</div>
+                                @if (line.ExternalOrderId is not null)
+                                {
+                                    <div class="cell-sub">@line.Marketplace?.ToTitle() · заказ №@line.ExternalOrderId</div>
+                                }
+                            </td>
+                            <td class="num nowrap">@Fmt.Qty(line.Quantity) @line.UnitShortName</td>
+                            <td class="num">@Fmt.Qty(line.ConversionFactor)</td>
+                            <td class="num nowrap">
+                                @if (ShowLinePrice(doc.DocType, line))
+                                {
+                                    @Fmt.Money(line.Price)
+                                }
+                                else
+                                {
+                                    <span class="muted">—</span>
+                                }
+                            </td>
+                            <td class="num nowrap">@Fmt.Money(line.Amount)</td>
+                            <td>
+                                @if (line.Allocations.Count > 0)
+                                {
+                                    <div class="alloc-list">
+                                        @foreach (var a in line.Allocations)
+                                        {
+                                            <div class="alloc-item @(a.IsReversal ? "alloc-reversal" : string.Empty)">
+                                                <span class="tag @(a.IsReversal ? "tag-reversal" : string.Empty)">@(a.IsReversal ? "восстановлено" : "списано")</span>
+                                                <a href="@($"/lots/{a.LotId}")">Партия №@a.LotId</a>
+                                                от @Fmt.Date(a.LotDocDate):
+                                                @Fmt.Qty(a.Quantity) @line.UnitShortName × @Fmt.Money(a.UnitCost) = <strong>@Fmt.Money(a.Amount)</strong>
+                                            </div>
+                                        }
+                                    </div>
+                                }
+                                else if (line.LotId is int lotId)
+                                {
+                                    <div>
+                                        <a href="@($"/lots/{lotId}")">Партия №@lotId</a>
+                                        @if (line.LotDocDate is DateOnly lotDate)
+                                        {
+                                            <span>от @Fmt.Date(lotDate)</span>
+                                        }
+                                        @if (line.LotUnitCost is decimal lotCost)
+                                        {
+                                            <span>· @Fmt.Money(lotCost) / ед.</span>
+                                        }
+                                        @if (line.ReturnToOriginalLot)
+                                        {
+                                            <span class="tag">возврат в исходную партию</span>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="muted">@(doc.Status == DocumentStatus.Posted && (doc.DocType is DocumentType.Sale or DocumentType.Issue or DocumentType.WriteOff) ? "FIFO" : "—")</span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <td colspan="5">Итого по документу</td>
+                        <td class="num">@Fmt.Money(doc.TotalAmount)</td>
+                        <td></td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </section>
+
+    @if (doc.Movements.Count > 0)
+    {
+        <section class="card">
+            <div class="card-head">
+                <div>
+                    <h2>Движения регистра</h2>
+                    <p class="muted">StockMovement — единственный источник истины по остаткам и себестоимости.</p>
+                </div>
+            </div>
+            <div class="table-wrap">
+                <table class="table">
+                    <thead>
+                        <tr>
+                            <th>ID</th>
+                            <th>Операция</th>
+                            <th>Товар</th>
+                            <th>Партия</th>
+                            <th class="num">Количество</th>
+                            <th class="num">Сумма</th>
+                            <th>Создано</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var m in doc.Movements)
+                        {
+                            <tr class="@(m.IsReversal ? "row-reversal" : string.Empty)">
+                                <td class="muted">@m.Id</td>
+                                <td class="nowrap">
+                                    @if (m.IsReversal)
+                                    {
+                                        <span class="badge badge-reversed">Сторно → #@m.ReversalOfMovementId</span>
+                                    }
+                                    else
+                                    {
+                                        <span class="badge badge-posted">Проведение</span>
+                                    }
+                                </td>
+                                <td>
+                                    <div>@m.ProductName</div>
+                                    <div class="cell-sub">@m.Sku</div>
+                                </td>
+                                <td>
+                                    @if (m.LotId is int mid)
+                                    {
+                                        <a href="@($"/lots/{mid}")">№@mid</a>
+                                    }
+                                    else
+                                    {
+                                        <span class="muted">по партиям (FIFO)</span>
+                                    }
+                                </td>
+                                <td class="num nowrap @(m.Quantity < 0 ? "neg" : "pos")">@Fmt.QtySigned(m.Quantity) @m.UnitShortName</td>
+                                <td class="num nowrap @(m.Amount < 0 ? "neg" : "pos")">@Fmt.MoneySigned(m.Amount)</td>
+                                <td class="nowrap">@Fmt.When(m.CreatedAt)</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    }
+}
+
+@code {
+    [Parameter] public string Type { get; set; } = string.Empty;
+    [Parameter] public int Id { get; set; }
+
+    private DocumentDetails? _doc;
+    private string? _error;
+    private string? _message;
+    private bool _busy;
+    private bool _confirmDelete;
+    private bool _confirmReverse;
+    private string? _loadedKey;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        var key = $"{Type}:{Id}";
+        if (_loadedKey != key)
+        {
+            _loadedKey = key;
+            _error = null;
+            _message = null;
+            _confirmDelete = false;
+            _confirmReverse = false;
+        }
+
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        if (!Enum.TryParse<DocumentType>(Type, ignoreCase: true, out var type) || !Enum.IsDefined(typeof(DocumentType), type))
+        {
+            _doc = null;
+            _error = "Неизвестный тип документа.";
+            return;
+        }
+
+        try
+        {
+            _doc = await Queries.GetDetailsAsync(type, Id);
+            if (_doc is null)
+                _error = "Документ не найден.";
+        }
+        catch (Exception ex)
+        {
+            _error = ex.Message;
+        }
+    }
+
+    private string ListUrl() =>
+        Enum.TryParse<DocumentType>(Type, ignoreCase: true, out var type) && Enum.IsDefined(typeof(DocumentType), type)
+            ? $"/documents/{type}"
+            : "/";
+
+    private static bool ShowLinePrice(DocumentType type, DocumentLineView line) => type switch
+    {
+        DocumentType.Sale => true,
+        DocumentType.Receipt => true,
+        DocumentType.Capitalization => !line.ReturnToOriginalLot,
+        _ => false
+    };
+
+    private async Task PostAsync()
+    {
+        if (_doc is null) return;
+        _busy = true;
+        _error = null;
+        _message = null;
+        var result = await Posting.PostAsync(_doc.DocType, _doc.Id);
+        _busy = false;
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            return;
+        }
+
+        _message = "Документ проведён. Движения и себестоимость рассчитаны.";
+        await LoadAsync();
+    }
+
+    private async Task ReverseAsync()
+    {
+        if (_doc is null) return;
+        _busy = true;
+        _error = null;
+        _message = null;
+        _confirmReverse = false;
+        var result = await Posting.ReverseAsync(_doc.DocType, _doc.Id);
+        _busy = false;
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            return;
+        }
+
+        _message = "Сторно выполнено: созданы обратные движения со ссылкой на исходные.";
+        await LoadAsync();
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_doc is null) return;
+        _busy = true;
+        _error = null;
+        var result = await Documents.DeleteDraftAsync(_doc.DocType, _doc.Id);
+        _busy = false;
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            _confirmDelete = false;
+            return;
+        }
+
+        Nav.NavigateTo(ListUrl());
+    }
+}

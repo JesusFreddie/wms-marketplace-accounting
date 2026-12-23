@@ -1,0 +1,52 @@
+@inherits LayoutComponentBase
+
+<div class="app-shell">
+    <aside class="sidebar">
+        <a class="brand" href="/">
+            <span class="brand-mark">W</span>
+            <span class="brand-text">
+                <strong>WMS</strong>
+                <small>управленческий учёт</small>
+            </span>
+        </a>
+
+        <nav class="nav" aria-label="Основная навигация">
+            <div class="nav-section">Обзор</div>
+            <NavLink class="nav-link" href="/" Match="NavLinkMatch.All">Дашборд</NavLink>
+            <NavLink class="nav-link" href="/stock">Остатки</NavLink>
+            <NavLink class="nav-link" href="/lots">Партии</NavLink>
+            <NavLink class="nav-link" href="/movements">Движения</NavLink>
+
+            <div class="nav-section">Документы</div>
+            <NavLink class="nav-link" href="/documents/Sale">Реализации</NavLink>
+            <NavLink class="nav-link" href="/documents/Receipt">Приходы</NavLink>
+            <NavLink class="nav-link" href="/documents/WriteOff">Списания</NavLink>
+            <NavLink class="nav-link" href="/documents/Capitalization">Оприходования</NavLink>
+            <NavLink class="nav-link" href="/documents/Issue">Расходы</NavLink>
+
+            <div class="nav-section">Справочники</div>
+            <NavLink class="nav-link" href="/catalog/products">Товары</NavLink>
+            <NavLink class="nav-link" href="/catalog/warehouses">Склады</NavLink>
+            <NavLink class="nav-link" href="/catalog/units">Единицы измерения</NavLink>
+            <NavLink class="nav-link" href="/catalog/marketplace-skus">SKU маркетплейсов</NavLink>
+        </nav>
+
+        <div class="sidebar-foot">
+            <span class="status-dot"></span>
+            Локальная БД · SQLite
+        </div>
+    </aside>
+
+    <div class="main-area">
+        <header class="topbar">
+            <div class="topbar-title">Складская торговля на маркетплейсах</div>
+            <div class="topbar-actions">
+                <a class="btn btn-sm btn-ghost" href="/documents/Receipt/new">＋ Приход</a>
+                <a class="btn btn-sm btn-primary" href="/documents/Sale/new">＋ Продажа</a>
+            </div>
+        </header>
+        <main class="content">
+            @Body
+        </main>
+    </div>
+</div>

@@ -1,0 +1,153 @@
+@page "/catalog/units"
+@inject CatalogService Catalog
+
+<PageTitle>Единицы измерения · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Единицы измерения</h1>
+        <p class="muted">Классификатор по ОКЕИ. Для штучных товаров дробное количество запрещено, для весовых — разрешено.</p>
+    </div>
+    <div class="page-actions">
+        <button type="button" class="btn btn-primary" @onclick="StartCreate">＋ Добавить единицу</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_editing is not null)
+{
+    var e = _editing;
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>@(e.Id is null ? "Новая единица" : $"Редактирование единицы #{e.Id}")</h2>
+                <p class="muted">Код ОКЕИ уникален: например, 796 — штука, 166 — килограмм.</p>
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="form-field">
+                <label class="form-label">Код ОКЕИ</label>
+                <input class="input" @bind="e.OkeiCode" placeholder="796" />
+            </div>
+            <div class="form-field">
+                <label class="form-label">Краткое обозначение</label>
+                <input class="input" @bind="e.ShortName" placeholder="шт" />
+            </div>
+            <div class="form-field form-field-wide">
+                <label class="form-label">Наименование</label>
+                <input class="input" @bind="e.Name" placeholder="Штука" />
+            </div>
+            <div class="form-field">
+                <label class="checkbox-line">
+                    <input type="checkbox" @bind="e.AllowsFractional" />
+                    <span>Допускает дробное количество</span>
+                </label>
+            </div>
+        </div>
+        <div class="action-bar">
+            <button type="button" class="btn btn-primary" @onclick="SaveAsync">Сохранить</button>
+            <button type="button" class="btn btn-ghost" @onclick="CancelEdit">Отмена</button>
+        </div>
+    </section>
+}
+
+<section class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Код ОКЕИ</th>
+                    <th>Наименование</th>
+                    <th>Обозначение</th>
+                    <th>Дробное количество</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var u in _items)
+                {
+                    <tr>
+                        <td class="nowrap"><strong>@u.OkeiCode</strong></td>
+                        <td>@u.Name</td>
+                        <td>@u.ShortName</td>
+                        <td>
+                            @if (u.AllowsFractional)
+                            {
+                                <span class="badge badge-posted">Разрешено</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-draft">Только целое</span>
+                            }
+                        </td>
+                        <td class="nowrap"><button type="button" class="btn btn-sm btn-ghost" @onclick="() => StartEdit(u)">Изменить</button></td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private List<Unit> _items = new();
+    private UnitInput? _editing;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _items = await Catalog.GetUnitsAsync();
+    }
+
+    private void StartCreate()
+    {
+        _message = null;
+        _error = null;
+        _editing = new UnitInput();
+    }
+
+    private void StartEdit(Unit u)
+    {
+        _message = null;
+        _error = null;
+        _editing = new UnitInput
+        {
+            Id = u.Id,
+            OkeiCode = u.OkeiCode,
+            Name = u.Name,
+            ShortName = u.ShortName,
+            AllowsFractional = u.AllowsFractional
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _editing = null;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_editing is null) return;
+        _error = null;
+        _message = null;
+        var result = await Catalog.SaveUnitAsync(_editing);
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            return;
+        }
+
+        _editing = null;
+        _message = "Единица измерения сохранена.";
+        _items = await Catalog.GetUnitsAsync();
+    }
+}

@@ -1,0 +1,161 @@
+@page "/catalog/warehouses"
+@inject CatalogService Catalog
+
+<PageTitle>Склады · WMS</PageTitle>
+
+<div class="page-head">
+    <div>
+        <h1>Склады</h1>
+        <p class="muted">Собственные склады, ФБО-площадки маркетплейсов и транзитные склады.</p>
+    </div>
+    <div class="page-actions">
+        <button type="button" class="btn btn-primary" @onclick="StartCreate">＋ Добавить склад</button>
+    </div>
+</div>
+
+@if (!string.IsNullOrEmpty(_message))
+{
+    <div class="alert alert-success">@_message</div>
+}
+@if (!string.IsNullOrEmpty(_error))
+{
+    <div class="alert alert-error">@_error</div>
+}
+
+@if (_editing is not null)
+{
+    var e = _editing;
+    <section class="card">
+        <div class="card-head">
+            <div>
+                <h2>@(e.Id is null ? "Новый склад" : $"Редактирование склада #{e.Id}")</h2>
+                <p class="muted">Код склада уникален и используется в документах и отчётах.</p>
+            </div>
+        </div>
+        <div class="form-grid">
+            <div class="form-field">
+                <label class="form-label">Код</label>
+                <input class="input" @bind="e.Code" placeholder="MAIN" />
+            </div>
+            <div class="form-field form-field-wide">
+                <label class="form-label">Наименование</label>
+                <input class="input" @bind="e.Name" placeholder="Основной склад" />
+            </div>
+            <div class="form-field">
+                <label class="form-label">Тип склада</label>
+                <select class="input" @bind="e.Kind">
+                    @foreach (var kind in Enum.GetValues<WarehouseKind>())
+                    {
+                        <option value="@kind">@kind.ToTitle()</option>
+                    }
+                </select>
+            </div>
+            <div class="form-field">
+                <label class="checkbox-line">
+                    <input type="checkbox" @bind="e.IsActive" />
+                    <span>Активен</span>
+                </label>
+            </div>
+        </div>
+        <div class="action-bar">
+            <button type="button" class="btn btn-primary" @onclick="SaveAsync">Сохранить</button>
+            <button type="button" class="btn btn-ghost" @onclick="CancelEdit">Отмена</button>
+        </div>
+    </section>
+}
+
+<section class="card">
+    <div class="table-wrap">
+        <table class="table">
+            <thead>
+                <tr>
+                    <th>Код</th>
+                    <th>Наименование</th>
+                    <th>Тип</th>
+                    <th>Статус</th>
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var w in _items)
+                {
+                    <tr class="@(w.IsActive ? string.Empty : "row-muted")">
+                        <td class="nowrap"><strong>@w.Code</strong></td>
+                        <td>@w.Name</td>
+                        <td><span class="badge badge-neutral">@w.Kind.ToTitle()</span></td>
+                        <td>
+                            @if (w.IsActive)
+                            {
+                                <span class="badge badge-posted">Активен</span>
+                            }
+                            else
+                            {
+                                <span class="badge badge-draft">Неактивен</span>
+                            }
+                        </td>
+                        <td class="nowrap">
+                            <button type="button" class="btn btn-sm btn-ghost" @onclick="() => StartEdit(w)">Изменить</button>
+                            <a class="btn btn-sm btn-ghost" href="@($"/stock?warehouseId={w.Id}")">Остатки</a>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+</section>
+
+@code {
+    private List<Warehouse> _items = new();
+    private WarehouseInput? _editing;
+    private string? _error;
+    private string? _message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _items = await Catalog.GetWarehousesAsync();
+    }
+
+    private void StartCreate()
+    {
+        _message = null;
+        _error = null;
+        _editing = new WarehouseInput { Kind = WarehouseKind.Own, IsActive = true };
+    }
+
+    private void StartEdit(Warehouse w)
+    {
+        _message = null;
+        _error = null;
+        _editing = new WarehouseInput
+        {
+            Id = w.Id,
+            Code = w.Code,
+            Name = w.Name,
+            Kind = w.Kind,
+            IsActive = w.IsActive
+        };
+    }
+
+    private void CancelEdit()
+    {
+        _editing = null;
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_editing is null) return;
+        _error = null;
+        _message = null;
+        var result = await Catalog.SaveWarehouseAsync(_editing);
+        if (!result.IsSuccess)
+        {
+            _error = result.Error;
+            return;
+        }
+
+        _editing = null;
+        _message = "Склад сохранён.";
+        _items = await Catalog.GetWarehousesAsync();
+    }
+}
