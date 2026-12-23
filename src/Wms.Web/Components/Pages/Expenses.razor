@@ -2,6 +2,7 @@
 @inject ExpenseService ExpenseSvc
 @inject CatalogService Catalog
 @inject DocumentQueryService DocQueries
+@inject ProductPickerService PickerService
 @inject NavigationManager Nav
 
 <PageTitle>Затраты · WMS</PageTitle>
@@ -301,13 +302,26 @@
                 </div>
                 <div class="field full">
                     <label for="exp-product">Привязка к товару (необязательно)</label>
-                    <select id="exp-product" value="@(_drawerInput.ProductId?.ToString() ?? string.Empty)" @onchange="OnDrawerProductChanged">
-                        <option value="">— нет —</option>
-                        @foreach (var product in _products)
-                        {
-                            <option value="@product.Id">@product.Sku · @product.Name</option>
-                        }
-                    </select>
+                    @if (_drawerProduct is not null)
+                    {
+                        <div class="product-selected">
+                            <button id="exp-product" type="button" class="product-selected-main"
+                                    title="Заменить товар" @onclick="PickDrawerProductAsync">
+                                <span class="product-selected-name">@_drawerProduct.Sku · @_drawerProduct.Name</span>
+                                <span class="product-replace">Заменить</span>
+                            </button>
+                            <button type="button" class="product-clear" aria-label="Очистить товар"
+                                    title="Очистить" @onclick="ClearDrawerProduct">
+                                <Icon Name="x" />
+                            </button>
+                        </div>
+                    }
+                    else
+                    {
+                        <button id="exp-product" type="button" class="product-add-btn" @onclick="PickDrawerProductAsync">
+                            <Icon Name="plus" /> Добавить товар
+                        </button>
+                    }
                 </div>
                 <div class="field">
                     <label for="exp-docnum">Номер документа / отчёта</label>
@@ -359,7 +373,6 @@
     private ExpenseListResult? _result;
     private List<ExpenseKind> _kinds = new();
     private List<Warehouse> _warehouses = new();
-    private List<Product> _products = new();
     private List<DocumentSummary> _sales = new();
 
     private string? _error;
@@ -369,6 +382,7 @@
 
     private bool _drawerOpen;
     private ExpenseInput _drawerInput = new();
+    private ProductSearchItem? _drawerProduct;
     private string? _drawerError;
 
     protected override async Task OnParametersSetAsync()
@@ -391,7 +405,6 @@
         {
             _kinds = await ExpenseSvc.GetKindsAsync();
             _warehouses = (await Catalog.GetWarehousesAsync()).OrderBy(w => w.Id).ToList();
-            _products = (await Catalog.GetProductsAsync()).OrderBy(p => p.Sku).ToList();
             _sales = (await DocQueries.GetListAsync(DocumentType.Sale))
                 .OrderByDescending(s => s.DocDate).ThenByDescending(s => s.Id).ToList();
         }
@@ -462,6 +475,7 @@
     {
         _drawerError = null;
         var firstKind = _kinds.FirstOrDefault();
+        _drawerProduct = null;
         _drawerInput = new ExpenseInput
         {
             ExpenseKindId = firstKind?.Id ?? 0,
@@ -481,8 +495,24 @@
     private void OnDrawerSaleChanged(ChangeEventArgs e) =>
         _drawerInput.SaleId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
 
-    private void OnDrawerProductChanged(ChangeEventArgs e) =>
-        _drawerInput.ProductId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;
+    private async Task PickDrawerProductAsync()
+    {
+        var result = await PickerService.PickAsync(new ProductPickerRequest(
+            ProductPickerMode.Single,
+            _drawerInput.WarehouseId,
+            Array.Empty<int>()));
+        if (result is null || result.Items.Count == 0)
+            return;
+        var item = result.Items[0];
+        _drawerProduct = item;
+        _drawerInput.ProductId = item.ProductId;
+    }
+
+    private void ClearDrawerProduct()
+    {
+        _drawerProduct = null;
+        _drawerInput.ProductId = null;
+    }
 
     private void OnDrawerWarehouseChanged(ChangeEventArgs e) =>
         _drawerInput.WarehouseId = int.TryParse(e.Value?.ToString(), out var id) ? id : null;

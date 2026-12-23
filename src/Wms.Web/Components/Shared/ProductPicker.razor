@@ -107,14 +107,14 @@
                         <colgroup>
                             @if (_request.Mode == ProductPickerMode.Multiple)
                             {
-                                <col style="width: 38px" />
+                                <col class="picker-col picker-col-check" style="width: 38px" />
                             }
                             <col />
-                            <col style="width: 58px" />
-                            <col style="width: 86px" />
-                            <col style="width: 120px" />
-                            <col style="width: 158px" />
-                            <col style="width: 140px" />
+                            <col class="picker-col picker-col-unit" style="width: 58px" />
+                            <col class="picker-col picker-col-stock" style="width: 86px" />
+                            <col class="picker-col picker-col-price" style="width: 120px" />
+                            <col class="picker-col picker-col-mp" style="width: 158px" />
+                            <col class="picker-col picker-col-status" style="width: 140px" />
                         </colgroup>
                         <thead>
                             <tr>
@@ -123,11 +123,11 @@
                                     <th class="picker-check-cell"></th>
                                 }
                                 <th>Товар</th>
-                                <th>Ед.</th>
-                                <th class="num">Остаток</th>
-                                <th class="num">Последняя цена</th>
-                                <th>Площадки</th>
-                                <th>Статус</th>
+                                <th class="picker-col picker-col-unit">Ед.</th>
+                                <th class="num picker-col picker-col-stock">Остаток</th>
+                                <th class="num picker-col picker-col-price">Последняя цена</th>
+                                <th class="picker-col picker-col-mp">Площадки</th>
+                                <th class="picker-col picker-col-status">Статус</th>
                             </tr>
                         </thead>
                         <tbody>
@@ -161,14 +161,14 @@
                                             }
                                         </div>
                                     </td>
-                                    <td>
+                                    <td class="picker-col picker-col-unit">
                                         @if (!string.IsNullOrEmpty(item.UnitShortName))
                                         {
                                             <span class="unit-badge">@item.UnitShortName</span>
                                         }
                                     </td>
-                                    <td class="num">@(item.StockAtWarehouse is decimal stock ? Fmt.Qty(stock) : "—")</td>
-                                    <td class="num">
+                                    <td class="num picker-col picker-col-stock">@(item.StockAtWarehouse is decimal stock ? Fmt.Qty(stock) : "—")</td>
+                                    <td class="num picker-col picker-col-price">
                                         @if (item.LastPurchasePrice is decimal price)
                                         {
                                             @Fmt.Money(price)
@@ -178,7 +178,7 @@
                                             <span class="muted">—</span>
                                         }
                                     </td>
-                                    <td class="picker-mp-cell">
+                                    <td class="picker-mp-cell picker-col picker-col-mp">
                                         @if (item.MarketplaceSkus.Count == 0)
                                         {
                                             <span class="muted">—</span>
@@ -191,7 +191,7 @@
                                             }
                                         }
                                     </td>
-                                    <td class="nowrap">
+                                    <td class="nowrap picker-col picker-col-status">
                                         @if (item.IsActive)
                                         {
                                             <span class="badge badge-posted">Активен</span>

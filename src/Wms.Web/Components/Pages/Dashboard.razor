@@ -172,9 +172,10 @@ else
     {
         var b = _breakdown;
         var displayRows = b.Rows
-            .Where(r => r.Marketplace is null || r.Revenue != 0m || r.Cogs != 0m || r.VariableExpenses != 0m || r.IndirectExpenses != 0m)
+            .Where(r => r.Marketplace is not null && (r.Revenue != 0m || r.Cogs != 0m || r.VariableExpenses != 0m || r.IndirectExpenses != 0m))
             .OrderByDescending(r => r.NetProfit)
             .ToList();
+        var outsideRow = b.Rows.FirstOrDefault(r => r.Marketplace is null);
         <section class="card" style="margin-bottom:16px">
             <div class="card-head">
                 <div>
@@ -238,6 +239,19 @@ else
                     </tfoot>
                 </table>
             </div>
+            @if (outsideRow is not null)
+            {
+                <div class="table-summary" style="flex-wrap:wrap;gap:10px 18px;align-items:center">
+                    <strong>Вне площадок</strong>
+                    <span>Выручка: <strong>@Fmt.Money(outsideRow.Revenue)</strong></span>
+                    <span>Себестоимость: <strong>@Fmt.Money(outsideRow.Cogs)</strong></span>
+                    <span>Переменные: <strong>@Fmt.Money(outsideRow.VariableExpenses)</strong></span>
+                    <span>Маржинальная прибыль: <strong>@Fmt.Money(outsideRow.ContributionProfit)</strong></span>
+                    <span>Косвенные (без распределения): <strong>@Fmt.Money(outsideRow.UnallocatedIndirectExpenses)</strong></span>
+                    <span>Чистая прибыль: <strong class="@(outsideRow.NetProfit < 0 ? "neg" : string.Empty)">@Fmt.Money(outsideRow.NetProfit)</strong></span>
+                    <span class="muted">входит в строку «Итого»</span>
+                </div>
+            }
             <div class="card-foot muted">Итого совпадает с карточками дашборда при тех же фильтрах. Чистая прибыль по площадке рассчитана до косвенных без распределения.</div>
         </section>
     }
@@ -367,11 +381,11 @@ else
         <section class="card col-5" style="padding:20px">
             <div class="card-head">
                 <div>
-                    <h2>Топ товаров: @(_topByProfit ? "по прибыли" : "по выручке")</h2>
-                    <p class="muted">За последние @SpanDays дней</p>
+                    <h2>Топ товаров: @(_topByProfit ? "по валовой прибыли" : "по выручке")</h2>
+                    <p class="muted">За последние @SpanDays @DaysWord(SpanDays)</p>
                 </div>
                 <div class="segmented" role="group" aria-label="Сортировка топа">
-                    <button type="button" class="@(_topByProfit ? "active" : string.Empty)" @onclick="() => SetTopSortAsync(true)">Прибыль</button>
+                    <button type="button" class="@(_topByProfit ? "active" : string.Empty)" @onclick="() => SetTopSortAsync(true)">Валовая прибыль</button>
                     <button type="button" class="@(!_topByProfit ? "active" : string.Empty)" @onclick="() => SetTopSortAsync(false)">Выручка</button>
                 </div>
             </div>
@@ -638,6 +652,18 @@ else
         DocumentType.Transfer => ("move", "teal"),
         _ => ("issue", "amber")
     };
+
+    private static string DaysWord(int days)
+    {
+        var mod100 = days % 100;
+        if (mod100 is >= 11 and <= 14) return "дней";
+        return (days % 10) switch
+        {
+            1 => "день",
+            2 or 3 or 4 => "дня",
+            _ => "дней"
+        };
+    }
 
     private static string FormatQuantityByUnit(IReadOnlyList<QuantityByUnit> quantities) =>
         quantities.Count == 0

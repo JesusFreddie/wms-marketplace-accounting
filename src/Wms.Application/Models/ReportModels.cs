@@ -372,4 +372,14 @@ public sealed class ProductProfitabilityResult
     public decimal TotalProfitAfterDirect { get; set; }
     public decimal TotalIndirectExpenses { get; set; }
     public decimal TotalAllocatedIndirect { get; set; }
+    public decimal TotalProfitWithAllocated { get; set; }
+
+    /// <summary>Переменные затраты без привязки к товару/продаже — отдельной строкой, чтобы итоги сходились.</summary>
+    public decimal UnallocatedVariableExpenses { get; set; }
+
+    /// <summary>Косвенные затраты, которые не удалось распределить (например, при нулевой выручке).</summary>
+    public decimal UnallocatedIndirectExpenses { get; set; }
+
+    /// <summary>Итог прибыли периода после всех затрат; совпадает с чистой прибылью дашборда.</summary>
+    public decimal TotalProfitAfterAllExpenses { get; set; }
 }

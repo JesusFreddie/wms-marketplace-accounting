@@ -337,7 +337,7 @@ public sealed class ReportService
             rows.Add(new MarketplaceBreakdownRow
             {
                 Marketplace = mp,
-                Label = mp is Marketplace m ? m.ToTitle() : "Без площадки",
+                Label = mp is Marketplace m ? m.ToTitle() : "Вне площадок",
                 Revenue = revenue,
                 Cogs = cogs,
                 GrossProfit = gross,
@@ -904,7 +904,7 @@ public sealed class ReportService
 
         foreach (var e in filtered)
         {
-            AddExpenseRow(result, e, lookups, null, -1m);
+            AddExpenseRow(result, e, lookups, null, 1m);
         }
 
         result.Total = result.Rows.Sum(r => r.Amount);
@@ -930,7 +930,7 @@ public sealed class ReportService
             To = to,
             Title = isNet ? "Чистая прибыль" : "Маржинальная прибыль",
             Description = isNet
-                ? "Валовая прибыль минус переменные и косвенные затраты. Строки — продажи и записи затрат."
+                ? "Маржинальная прибыль (валовая прибыль минус переменные затраты) минус косвенные затраты. Строки — продажи и записи затрат."
                 : "Валовая прибыль минус переменные затраты. Строки — продажи и записи переменных затрат.",
             TotalNote = "₽"
         };
@@ -1225,35 +1225,45 @@ public sealed class ReportService
         }
 
         var directByProduct = new Dictionary<int, decimal>();
+        var linkedExpenseIds = new HashSet<int>();
+        var salesById = sales.ToDictionary(s => s.Id);
         foreach (var e in expenses)
         {
             if (e.ProductId is int productId)
             {
                 directByProduct[productId] = directByProduct.GetValueOrDefault(productId) + e.Amount;
+                linkedExpenseIds.Add(e.Id);
             }
             else if (e.SaleLineId is int saleLineId && allSaleLinesById.TryGetValue(saleLineId, out var lineEntry))
             {
                 var pid = lineEntry.Line.ProductId;
                 directByProduct[pid] = directByProduct.GetValueOrDefault(pid) + e.Amount;
+                linkedExpenseIds.Add(e.Id);
             }
-            else if (e.SaleId is int saleId)
+            else if (e.SaleId is int saleId && salesById.TryGetValue(saleId, out var sale) && sale.Lines.Count > 0)
             {
-                var sale = sales.FirstOrDefault(s => s.Id == saleId);
-                if (sale is null || sale.Lines.Count == 0)
-                    continue;
                 var shares = AllocateByWeights(e.Amount,
                     sale.Lines.Select(l => (l.ProductId, l.Amount)).ToList());
                 foreach (var (pid, amount) in shares)
                     directByProduct[pid] = directByProduct.GetValueOrDefault(pid) + amount;
+                linkedExpenseIds.Add(e.Id);
             }
         }
 
         var indirectTotal = expenses
             .Where(e => e.Kind?.IsVariable == false)
             .Sum(e => e.Amount);
-        var allocatedIndirect = AllocateByWeights(indirectTotal,
+        // Прямые затраты (привязанные к товару/продаже) не распределяем повторно.
+        var indirectPoolForAllocation = expenses
+            .Where(e => e.Kind?.IsVariable == false && !linkedExpenseIds.Contains(e.Id))
+            .Sum(e => e.Amount);
+        var unallocatedVariable = expenses
+            .Where(e => e.Kind?.IsVariable == true && !linkedExpenseIds.Contains(e.Id))
+            .Sum(e => e.Amount);
+        var allocatedIndirect = AllocateByWeights(indirectPoolForAllocation,
             revenueByProduct.Where(kv => kv.Value > 0m)
                 .Select(kv => (kv.Key, kv.Value)).ToList());
+        var unallocatedIndirect = indirectPoolForAllocation - allocatedIndirect.Values.Sum();
 
         var rows = new List<ProductProfitabilityRow>();
         foreach (var product in products.Values)
@@ -1325,7 +1335,12 @@ public sealed class ReportService
             TotalDirectExpenses = rows.Sum(r => r.DirectExpenses),
             TotalProfitAfterDirect = rows.Sum(r => r.ProfitAfterDirect),
             TotalIndirectExpenses = indirectTotal,
-            TotalAllocatedIndirect = rows.Sum(r => r.AllocatedIndirect)
+            TotalAllocatedIndirect = rows.Sum(r => r.AllocatedIndirect),
+            TotalProfitWithAllocated = rows.Sum(r => r.ProfitWithAllocated),
+            UnallocatedVariableExpenses = unallocatedVariable,
+            UnallocatedIndirectExpenses = unallocatedIndirect,
+            TotalProfitAfterAllExpenses = rows.Sum(r => r.ProfitWithAllocated) -
+                                          unallocatedVariable - unallocatedIndirect
         };
     }
 

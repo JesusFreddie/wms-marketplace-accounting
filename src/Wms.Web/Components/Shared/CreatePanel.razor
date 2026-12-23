@@ -226,7 +226,7 @@
             <span class="hint">@Hint</span>
         </div>
         <div class="drawer-foot-actions">
-            <button class="btn btn-primary" type="button" disabled="@_saving || _loading" @onclick="SaveAsync">
+            <button class="btn btn-primary" type="button" disabled="@(_saving || _loading)" @onclick="SaveAsync">
                 @(_saving ? "Сохранение…" : SaveLabel)
             </button>
         </div>

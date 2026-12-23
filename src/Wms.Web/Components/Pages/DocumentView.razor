@@ -348,7 +348,7 @@ else
                                 else if (line.LotId is int lotId)
                                 {
                                     <div>
-                                        <a href="@($"/lots/{lotId}")">Партия №@(line.LotNumber ?? lotId)</a>
+                                        <a href="@($"/lots/{lotId}")">@(line.LotNumber is int lotNo ? $"Партия №{lotNo}" : $"Партия (внутр. ID {lotId})")</a>
                                         @if (line.LotDocDate is DateOnly lotDate)
                                         {
                                             <span>от @Fmt.Date(lotDate)</span>
@@ -438,7 +438,7 @@ else
                                 <td>
                                     @if (m.LotId is int mid)
                                     {
-                                        <a href="@($"/lots/{mid}")">№@(m.LotNumber ?? mid)</a>
+                                        <a href="@($"/lots/{mid}")">@(m.LotNumber is int movNo ? $"Партия №{movNo}" : $"Партия (внутр. ID {mid})")</a>
                                     }
                                     else if (m.Allocations.Count > 0)
                                     {

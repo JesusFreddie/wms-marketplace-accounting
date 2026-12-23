@@ -488,7 +488,7 @@ select.input { padding-right: 26px; }
 
 /* ---------- Дашборд: KPI ---------- */
 
-.kpi-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; margin-bottom: 16px; }
 
 .kpi {
     position: relative;
@@ -1173,3 +1173,19 @@ a:focus-visible,
 .row-highlight { background: #eff6ff; }
 .kpi-value.neg { color: var(--danger-text, #b91c1c); }
 .alloc-format { display: block; margin-bottom: 3px; }
+
+
+@media (max-width: 680px) {
+    .picker-table { min-width: 0; }
+    .picker-col-price, .picker-col-mp, .picker-col-status { display: none; }
+}
+
+@media (max-width: 520px) {
+    .line-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .line-row > .line-product { grid-column: 1 / -1; }
+    .line-row > .line-qty { grid-column: span 1; }
+    .line-row > .line-price { grid-column: span 1; }
+    .line-row > .line-total { grid-column: span 1; }
+    .line-row > .line-remove-cell { grid-column: span 1; justify-self: end; align-self: end; }
+    .line-amount { white-space: normal; overflow-wrap: anywhere; }
+}

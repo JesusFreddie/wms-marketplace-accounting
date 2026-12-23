@@ -309,9 +309,6 @@ public sealed class DemoDataSeeder
             DocDate = D(-31),
             WarehouseId = mainId,
             Comment = "Продажи Ozon",
-            Marketplace = Marketplace.Ozon,
-            CommissionAmount = 8950.50m,
-            LogisticsAmount = 2500m,
             Lines =
             {
                 SaleLine(jacket, 8, 4990, Marketplace.Ozon, "OZ-ORD-1001"),
@@ -336,6 +333,9 @@ public sealed class DemoDataSeeder
             DocDate = D(-19),
             WarehouseId = mainId,
             Comment = "Продажи Wildberries",
+            Marketplace = Marketplace.Wildberries,
+            CommissionAmount = 15867m,
+            LogisticsAmount = 3200m,
             Lines =
             {
                 SaleLine(jacket, 12, 5190, Marketplace.Wildberries, "WB-ORD-2001"),

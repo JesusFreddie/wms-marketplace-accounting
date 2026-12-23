@@ -148,7 +148,7 @@ else
         {
             _details = await Reports.GetLotDetailsAsync(Id);
             if (_details is null)
-                _error = $"Партия №{Id} не найдена.";
+                _error = $"Партия с внутренним ID {Id} не найдена.";
         }
         catch (Exception ex)
         {

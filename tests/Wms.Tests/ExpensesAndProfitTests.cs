@@ -272,6 +272,7 @@ public class ExpensesAndProfitTests
         Assert.Equal(b.Total.NetProfit, b.Rows.Sum(r => r.NetProfit));
 
         var noMp = b.Rows.Single(r => r.Marketplace is null);
+        Assert.Equal("Вне площадок", noMp.Label);
         Assert.Equal(150m, noMp.Revenue);
         Assert.Equal(80m, noMp.IndirectExpenses);
         Assert.Equal(80m, noMp.UnallocatedIndirectExpenses);
@@ -476,4 +477,148 @@ public class ExpensesAndProfitTests
 
         Assert.Empty(await host.Queries.SearchAsync("  "));
     }
+
+    [Fact]
+    public async Task ProductProfitability_UnallocatedVariableAndDirectIndirect_SettleWithDashboard()
+    {
+        await using var host = new WmsTestHost();
+        await host.InitializeAsync();
+        await host.ReceiptAsync(
+            WmsTestHost.D(1),
+            WmsTestHost.L(host.ProductOne, 10m, 100m),
+            WmsTestHost.L(host.ProductTwo, 10m, 50m));
+
+        var saleId = await host.SaleAsync(WmsTestHost.D(2),
+            WmsTestHost.L(host.ProductOne, 4m, 300m),
+            WmsTestHost.L(host.ProductTwo, 2m, 100m));
+
+        var commissionId = await KindIdAsync(host, ExpenseKindCatalog.Commission);
+        var lastMileId = await KindIdAsync(host, ExpenseKindCatalog.LastMile);
+        var storageId = await KindIdAsync(host, ExpenseKindCatalog.Storage);
+        var advertisingId = await KindIdAsync(host, ExpenseKindCatalog.Advertising);
+
+        // Прямая переменная затрата на товар.
+        Assert.True((await host.Expenses.CreateAsync(new ExpenseInput
+        {
+            ExpenseKindId = commissionId, ExpenseDate = WmsTestHost.D(2), Amount = 100m,
+            ProductId = host.ProductOne, Post = true
+        })).IsSuccess);
+        // Переменная затрата без привязки — должна выйти отдельной строкой, не теряясь.
+        Assert.True((await host.Expenses.CreateAsync(new ExpenseInput
+        {
+            ExpenseKindId = lastMileId, ExpenseDate = WmsTestHost.D(2), Amount = 30m, Post = true
+        })).IsSuccess);
+        // Косвенная затрата, напрямую привязанная к товару — не распределяется повторно.
+        Assert.True((await host.Expenses.CreateAsync(new ExpenseInput
+        {
+            ExpenseKindId = storageId, ExpenseDate = WmsTestHost.D(2), Amount = 50m,
+            ProductId = host.ProductOne, Post = true
+        })).IsSuccess);
+        // Косвенная без привязки — распределяется по выручке.
+        Assert.True((await host.Expenses.CreateAsync(new ExpenseInput
+        {
+            ExpenseKindId = advertisingId, ExpenseDate = WmsTestHost.D(2), Amount = 280m, Post = true
+        })).IsSuccess);
+
+        var dash = await host.DashboardAsync(WmsTestHost.D(1), WmsTestHost.D(5));
+        var result = await host.Reports.GetProductProfitabilityAsync(new ProductProfitabilityQuery
+        {
+            From = WmsTestHost.D(1), To = WmsTestHost.D(5), Take = 50
+        });
+
+        Assert.Equal(130m, dash.VariableExpenses); // 100 прямая + 30 нераспределённая
+        Assert.Equal(330m, dash.IndirectExpenses); // 50 прямая + 280 распределяемая
+        Assert.Equal(440m, dash.NetProfit);        // 900 - 130 - 330
+
+        Assert.Equal(30m, result.UnallocatedVariableExpenses);
+        Assert.Equal(330m, result.TotalIndirectExpenses);
+        Assert.Equal(280m, result.TotalAllocatedIndirect); // напрямую привязанная косвенная не перераспределена
+        Assert.Equal(0m, result.UnallocatedIndirectExpenses);
+        Assert.Equal(dash.NetProfit, result.TotalProfitAfterAllExpenses);
+
+        var p1 = result.Rows.Single(r => r.ProductId == host.ProductOne);
+        var p2 = result.Rows.Single(r => r.ProductId == host.ProductTwo);
+        Assert.Equal(150m, p1.DirectExpenses); // 100 переменная + 50 косвенная напрямую
+        Assert.Equal(240m, p1.AllocatedIndirect);
+        Assert.Equal(410m, p1.ProfitWithAllocated); // 800 - 150 - 240
+        Assert.Equal(40m, p2.AllocatedIndirect);
+        Assert.Equal(60m, p2.ProfitWithAllocated); // 100 - 40
+        Assert.Equal(dash.NetProfit, result.TotalProfitWithAllocated - result.UnallocatedVariableExpenses);
+    }
+
+    [Fact]
+    public async Task TopProducts_Toggle_SortsByGrossProfitOrRevenue()
+    {
+        await using var host = new WmsTestHost();
+        await host.InitializeAsync();
+        await host.ReceiptAsync(
+            WmsTestHost.D(1),
+            WmsTestHost.L(host.ProductOne, 10m, 100m),
+            WmsTestHost.L(host.ProductTwo, 10m, 50m));
+
+        // ProductOne: выручка 1200, себестоимость 400, прибыль 800.
+        // ProductTwo: выручка 1250, себестоимость 500, прибыль 750.
+        await host.SaleAsync(WmsTestHost.D(2),
+            WmsTestHost.L(host.ProductOne, 4m, 300m),
+            WmsTestHost.L(host.ProductTwo, 10m, 125m));
+
+        var byRevenue = await host.Reports.GetTopProductsAsync(
+            WmsTestHost.D(1), WmsTestHost.D(5), null, 5, false, null);
+        var byProfit = await host.Reports.GetTopProductsAsync(
+            WmsTestHost.D(1), WmsTestHost.D(5), null, 5, true, null);
+
+        // Выручка: 1250 > 1200; валовая прибыль: 800 > 750 — порядок зависит от выбранного показателя.
+        Assert.Equal(host.ProductTwo, byRevenue[0].ProductId);
+        Assert.Equal(host.ProductOne, byProfit[0].ProductId);
+        Assert.Equal(800m, byProfit[0].Profit);
+        Assert.Equal(750m, byProfit[1].Profit);
+    }
+
+
+    [Fact]
+    public async Task ProfitStepDrilldowns_ReconcileWithDashboard_AndExposeExpenseEntries()
+    {
+        await using var host = new WmsTestHost();
+        await host.InitializeAsync();
+        await host.ReceiptAsync(WmsTestHost.D(1), WmsTestHost.L(host.ProductOne, 10m, 100m));
+        await host.SaleAsync(WmsTestHost.D(2), WmsTestHost.L(host.ProductOne, 4m, 300m));
+
+        var commissionId = await KindIdAsync(host, ExpenseKindCatalog.Commission);
+        var advertisingId = await KindIdAsync(host, ExpenseKindCatalog.Advertising);
+        Assert.True((await host.Expenses.CreateAsync(new ExpenseInput
+        {
+            ExpenseKindId = commissionId, ExpenseDate = WmsTestHost.D(2), Amount = 120m,
+            Marketplace = Marketplace.Ozon, Post = true
+        })).IsSuccess);
+        Assert.True((await host.Expenses.CreateAsync(new ExpenseInput
+        {
+            ExpenseKindId = advertisingId, ExpenseDate = WmsTestHost.D(2), Amount = 200m,
+            Marketplace = Marketplace.Ozon, Post = true
+        })).IsSuccess);
+
+        var dash = await host.DashboardAsync(WmsTestHost.D(1), WmsTestHost.D(5));
+        var contribution = await host.DrillAsync(DrilldownMetrics.ContributionProfit, WmsTestHost.D(1), WmsTestHost.D(5));
+        var net = await host.DrillAsync(DrilldownMetrics.NetProfit, WmsTestHost.D(1), WmsTestHost.D(5));
+        var variable = await host.DrillAsync(DrilldownMetrics.VariableExpenses, WmsTestHost.D(1), WmsTestHost.D(5));
+        var indirect = await host.DrillAsync(DrilldownMetrics.IndirectExpenses, WmsTestHost.D(1), WmsTestHost.D(5));
+
+        Assert.Equal(dash.ContributionProfit, contribution.Total);
+        Assert.Equal(dash.NetProfit, net.Total);
+        Assert.Equal(contribution.Total, contribution.Rows.Sum(r => r.Amount));
+        Assert.Equal(net.Total, net.Rows.Sum(r => r.Amount));
+        Assert.Equal(dash.VariableExpenses, variable.Total);
+        Assert.Equal(dash.IndirectExpenses, indirect.Total);
+        Assert.Contains(contribution.Rows, r => r.ExpenseEntryId is not null && r.Amount == -120m);
+        Assert.Contains(net.Rows, r => r.ExpenseEntryId is not null && r.Amount == -200m);
+        Assert.Contains(variable.Rows, r => r.ExpenseEntryId is not null && r.Amount == 120m);
+
+        // Фильтр по площадке применяется и к ступеням, и к детализации.
+        var mp = new Marketplace?[] { Marketplace.Ozon };
+        var mpDash = await host.Reports.GetDashboardAsync(WmsTestHost.D(1), WmsTestHost.D(5), null, mp);
+        var mpNet = await host.Reports.GetDrilldownAsync(
+            DrilldownMetrics.NetProfit, WmsTestHost.D(1), WmsTestHost.D(5), null, mp);
+        Assert.Equal(mpDash.GrossProfit, mpDash.ContributionProfit + mpDash.VariableExpenses);
+        Assert.Equal(mpDash.NetProfit, mpNet.Total);
+    }
+
 }

@@ -8,7 +8,7 @@
     <div>
         <a class="back-link" href="/">← К дашборду</a>
         <h1>Прибыльность по товарам</h1>
-        <p class="muted">Выручка, себестоимость по FIFO, прямые затраты и распределённые косвенные по каждому товару. Распределение косвенных — только аналитический разрез и не меняет итог прибыли периода.</p>
+        <p class="muted">Выручка, себестоимость по FIFO, прямые затраты и распределённые косвенные по каждому товару. Ступени прибыли: валовая → маржинальная (после переменных) → после прямых → после распределённых косвенных. Распределение косвенных — только аналитический разрез и не меняет итог прибыли периода.</p>
     </div>
 </div>
 
@@ -91,6 +91,10 @@
             <span>Косвенные за период / распределено</span>
             <strong>@Fmt.Money(r.TotalIndirectExpenses) / @Fmt.Money(r.TotalAllocatedIndirect)</strong>
         </div>
+        <div class="mini-stat">
+            <span>Итого после всех затрат</span>
+            <strong class="@(r.TotalProfitAfterAllExpenses < 0 ? "neg" : string.Empty)">@Fmt.Money(r.TotalProfitAfterAllExpenses)</strong>
+        </div>
     </div>
 
     <section class="card">
@@ -163,15 +167,30 @@
                     </tbody>
                     <tfoot>
                         <tr>
-                            <td colspan="3">Итого</td>
-                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Revenue))</td>
-                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.Cost))</td>
-                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.GrossProfit))</td>
+                            <td colspan="3">Итого по товарам</td>
+                            <td class="num">@Fmt.Money(r.TotalRevenue)</td>
+                            <td class="num">@Fmt.Money(r.TotalCost)</td>
+                            <td class="num">@Fmt.Money(r.TotalGrossProfit)</td>
                             <td class="num">—</td>
-                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.DirectExpenses))</td>
-                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.ProfitAfterDirect))</td>
-                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.AllocatedIndirect))</td>
-                            <td class="num">@Fmt.Money(r.Rows.Sum(x => x.ProfitWithAllocated))</td>
+                            <td class="num">@Fmt.Money(r.TotalDirectExpenses)</td>
+                            <td class="num">@Fmt.Money(r.TotalProfitAfterDirect)</td>
+                            <td class="num">@Fmt.Money(r.TotalAllocatedIndirect)</td>
+                            <td class="num">@Fmt.Money(r.TotalProfitWithAllocated)</td>
+                        </tr>
+                        <tr class="@(r.UnallocatedVariableExpenses != 0m ? "row-negative" : string.Empty)">
+                            <td colspan="10">Нераспределённые переменные затраты</td>
+                            <td class="num nowrap">@(r.UnallocatedVariableExpenses == 0m ? "—" : Fmt.Money(-r.UnallocatedVariableExpenses))</td>
+                        </tr>
+                        @if (r.UnallocatedIndirectExpenses != 0m)
+                        {
+                            <tr class="row-negative">
+                                <td colspan="10">Нераспределённые косвенные затраты</td>
+                                <td class="num nowrap">@Fmt.Money(-r.UnallocatedIndirectExpenses)</td>
+                            </tr>
+                        }
+                        <tr>
+                            <td colspan="10"><strong>Итого прибыль периода после всех затрат</strong></td>
+                            <td class="num nowrap"><strong class="@(r.TotalProfitAfterAllExpenses < 0 ? "neg" : string.Empty)">@Fmt.Money(r.TotalProfitAfterAllExpenses)</strong></td>
                         </tr>
                     </tfoot>
                 </table>
@@ -191,8 +210,8 @@
 @code {
     private const int PageSize = 50;
 
-    private DateOnly _from = new(DateOnly.FromDateTime(DateTime.Today).Year, DateOnly.FromDateTime(DateTime.Today).Month, 1);
     private DateOnly _to = DateOnly.FromDateTime(DateTime.Today);
+    private DateOnly _from = DateOnly.FromDateTime(DateTime.Today).AddDays(-29);
     private int? _warehouseId;
     private string _marketplaceFilter = "all";
     private string _search = string.Empty;
@@ -261,7 +280,7 @@
     private async Task ResetFiltersAsync()
     {
         var today = DateOnly.FromDateTime(DateTime.Today);
-        _from = new DateOnly(today.Year, today.Month, 1);
+        _from = today.AddDays(-29);
         _to = today;
         _warehouseId = null;
         _marketplaceFilter = "all";

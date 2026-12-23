@@ -129,7 +129,7 @@
                             <td>
                                 @if (m.LotId is int lotId)
                                 {
-                                    <a href="@($"/lots/{lotId}")">№@(m.LotNumber ?? lotId)</a>
+                                    <a href="@($"/lots/{lotId}")">@(m.LotNumber is int number ? $"Партия №{number}" : $"Партия (внутр. ID {lotId})")</a>
                                 }
                                 else if (m.Allocations.Count > 0)
                                 {
@@ -150,7 +150,7 @@
                                 }
                                 else
                                 {
-                                    <span class="muted">@(m.IsReversal ? "—" : "по партиям")</span>
+                                    <span class="muted">—</span>
                                 }
                             </td>
                             <td class="num nowrap @(m.Quantity < 0 ? "neg" : "pos")">@Fmt.QtySigned(m.Quantity) @m.UnitShortName</td>
